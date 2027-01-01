@@ -10,8 +10,6 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use crate::archive_formats::{self, Fmt, TarComp};
-use crate::errors;
-use crate::progress;
 
 pub const SYSTEM_ICONS_DIR: &str = "/usr/local/share/icons";
 pub const MARKER: &str = "XCUR_PAYLOAD_BELOW";
@@ -91,96 +89,155 @@ pub fn stub_kind(path: &Path) -> String {
     }
 }
 
-struct Counting<W: Write> { w: W, n: u64 }
+/// 写计数包装。ZipWriter 要求 `W: Write + Seek`，所以仅在底层可寻址时透传 Seek。
+struct Counting<W> { w: W, n: u64 }
+
 impl<W: Write> Write for Counting<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> { let k = self.w.write(buf)?; self.n += k as u64; Ok(k) }
     fn flush(&mut self) -> std::io::Result<()> { self.w.flush() }
 }
-/// ZipWriter 要求 `W: Write + Seek`。仅在底层可寻址时透传 Seek，
-/// 计数器的 n 不受 seek 影响（只统计实际写出字节）。
+
 impl<W: Write + std::io::Seek> std::io::Seek for Counting<W> {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> { self.w.seek(pos) }
 }
 
-/// 把主题目录流式打包为指定格式，写入 writer，返回字节数。
-pub fn stream_archive<W: Write + std::io::Seek>(fmt: &Fmt, src_dir: &Path, w: W, level: Option<i32>) -> std::io::Result<u64> {
-    let mut c = Counting { w, n: 0 };
-    match fmt.kind {
-        archive_formats::Kind::Tar => {
-            macro_rules! mk {
-                ($b:expr, $e:expr) => {{
-                    let b = $b;
-                    let e = $e;
-                    let meta = std::fs::metadata(&e.abs)?;
-                    if e.dir {
-                        b.append_dir(&e.rel, &e.abs)?;
-                    } else if e.link {
-                        #[cfg(unix)]
-                        {
-                            let t = std::fs::read_link(&e.abs)?;
-                            let mut h = Header::new_gnu();
-                            h.set_link_name(&t)?;
-                            h.set_entry_type(tar::EntryType::Symlink);
-                            h.set_mode(0o777);
-                            h.set_size(0);
-                            h.set_cksum();
-                            b.append(&h, std::io::empty())?;
-                        }
-                        #[cfg(not(unix))]
-                        {
-                            let _ = &meta;
-                        }
-                    } else {
-                        let mut h = Header::new_ustar();
-                        h.set_path(&e.rel)?;
-                        #[cfg(unix)]
-                        h.set_mode(meta.permissions().mode() & 0o7777);
-                        #[cfg(not(unix))]
-                        h.set_mode(0o644);
-                        h.set_mtime(filetime_mtime(&meta));
-                        h.set_size(meta.len());
-                        h.set_entry_type(tar::EntryType::Regular);
-                        h.set_cksum();
-                        b.append(&h, std::fs::File::open(&e.abs)?)?;
-                    }
-                    std::io::Result::Ok(())
-                }};
-            }
-            let lv = level.unwrap_or(6).clamp(0, 9) as u32;
-            match fmt.comp {
-                TarComp::None => {
-                    let mut b = Builder::new(&mut c);
-                    for e in &entries { mk!(&mut b, e)?; }
-                    b.finish()?;
-                }
-                TarComp::Gz => {
-                    let mut e = flate2::write::GzEncoder::new(&mut c, level_encoder(level));
-                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
-                    e.finish()?;
-                }
-                TarComp::Bz2 => {
-                    let mut e = bzip2::write::BzEncoder::new(&mut c, level_bz(level));
-                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
-                    e.finish()?;
-                }
-                TarComp::Xz => {
-                    let mut e = xz2::write::XzEncoder::new(&mut c, lv);
-                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
-                    e.finish()?;
-                }
-                TarComp::Zstd => {
-                    let mut e = zstd::stream::write::Encoder::new(&mut c, level.unwrap_or(3)).map_err(std::io::Error::other)?;
-                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
-                    e.finish()?;
-                }
+/// 待写入归档的条目（相对路径 + 绝对路径 + 类型）。
+struct Ent { rel: String, abs: std::path::PathBuf, dir: bool, link: bool }
+
+/// 收集 root 下 sub 子树的所有条目（目录在前，其余按相对路径排序）。
+fn collect(root: &Path, sub: &str) -> std::io::Result<Vec<Ent>> {
+    let base = root.join(sub);
+    let mut out = Vec::new();
+    let mut stack = vec![base.clone()];
+    while let Some(d) = stack.pop() {
+        let mut names: Vec<_> = std::fs::read_dir(&d)?.filter_map(|e| e.ok()).collect();
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let p = e.path();
+            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            let ft = e.file_type()?;
+            if ft.is_symlink() {
+                out.push(Ent { rel, abs: p, dir: false, link: true });
+            } else if ft.is_dir() {
+                out.push(Ent { rel: rel.trim_end_matches('/').to_string() + "/", abs: p.clone(), dir: true, link: false });
+                stack.push(p);
+            } else {
+                out.push(Ent { rel, abs: p, dir: false, link: false });
             }
         }
+    }
+    Ok(out)
+}
+
+#[cfg(unix)]
+fn file_mode(meta: &std::fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o7777
+}
+#[cfg(not(unix))]
+fn file_mode(_meta: &std::fs::Metadata) -> u32 { 0o644 }
+
+#[cfg(unix)]
+fn file_mtime(meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    meta.mtime().max(0) as u64
+}
+#[cfg(not(unix))]
+fn file_mtime(meta: &std::fs::Metadata) -> u64 {
+    meta.modified().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn gz_level(level: Option<i32>) -> flate2::Compression {
+    flate2::Compression::new(level.unwrap_or(6).clamp(0, 9) as u32)
+}
+fn bz_level(level: Option<i32>) -> bzip2::Compression {
+    bzip2::Compression::new((level.unwrap_or(6).clamp(1, 9)) as u32)
+}
+
+/// 把一条目追加进 tar builder（宏而非闭包：避免各压缩分支下 Builder 类型漂移）。
+macro_rules! tar_push {
+    ($b:expr, $e:expr) => {{
+        let b = &mut $b;
+        let e = $e;
+        let meta = std::fs::metadata(&e.abs)?;
+        if e.dir {
+            b.append_dir(&e.rel, &e.abs)?;
+        } else if e.link {
+            #[cfg(unix)]
+            {
+                let target = std::fs::read_link(&e.abs)?;
+                let mut h = tar::Header::new_gnu();
+                h.set_link_name(&target)?;
+                h.set_entry_type(tar::EntryType::Symlink);
+                h.set_mode(0o777);
+                h.set_size(0);
+                h.set_cksum();
+                b.append(&h, std::io::empty())?;
+            }
+            #[cfg(not(unix))]
+            { let _ = &meta; }
+        } else {
+            let mut h = tar::Header::new_ustar();
+            h.set_path(&e.rel.trim_end_matches('/'))?;
+            h.set_mode(file_mode(&meta));
+            h.set_mtime(file_mtime(&meta));
+            h.set_size(meta.len());
+            h.set_entry_type(tar::EntryType::Regular);
+            h.set_cksum();
+            b.append(&h, std::fs::File::open(&e.abs)?)?;
+        }
+        std::io::Result::Ok(())
+    }};
+}
+
+/// 把 root/sub 子树流式打包为指定格式，写入 w，返回实际写出字节数。
+pub fn stream_archive_rooted(fmt: &Fmt, root: &Path, sub: &str, w: impl Write + std::io::Seek, level: Option<i32>) -> std::io::Result<u64> {
+    let entries = collect(root, sub)?;
+    let mut c = Counting { w, n: 0u64 };
+    match fmt.kind {
+        archive_formats::Kind::Tar => match fmt.comp {
+            TarComp::None => {
+                let mut b = tar::Builder::new(&mut c);
+                for e in &entries { tar_push!(b, e)?; }
+                b.finish()?;
+            }
+            TarComp::Gz => {
+                let mut enc = flate2::write::GzEncoder::new(&mut c, gz_level(level));
+                { let mut b = tar::Builder::new(&mut enc); for e in &entries { tar_push!(b, e)?; } b.finish()?; }
+                enc.finish()?;
+            }
+            TarComp::Bz2 => {
+                let mut enc = bzip2::write::BzEncoder::new(&mut c, bz_level(level));
+                { let mut b = tar::Builder::new(&mut enc); for e in &entries { tar_push!(b, e)?; } b.finish()?; }
+                enc.finish()?;
+            }
+            TarComp::Xz => {
+                let mut enc = xz2::write::XzEncoder::new(&mut c, level.unwrap_or(6).clamp(0, 9) as u32);
+                { let mut b = tar::Builder::new(&mut enc); for e in &entries { tar_push!(b, e)?; } b.finish()?; }
+                enc.finish()?;
+            }
+            TarComp::Zst => {
+                let mut enc = zstd::stream::write::Encoder::new(&mut c, level.unwrap_or(3).clamp(1, 21))
+                    .map_err(std::io::Error::other)?;
+                { let mut b = tar::Builder::new(&mut enc); for e in &entries { tar_push!(b, e)?; } b.finish()?; }
+                enc.finish()?;
+            }
+        },
         _ => {
-            let opts = zip::write::FileOptions::default().compression_level(level.or(Some(6)));
+            let opts = zip::write::FileOptions::<()>::default()
+                .compression_level(level.or(Some(6)).map(|v| v.clamp(0, 9) as i64));
             let mut z = zip::ZipWriter::new(&mut c);
             for e in &entries {
                 if e.dir {
-                    z.add_directory(format!("{}/", e.rel.trim_end_matches('/')), opts)?;
+                    z.add_directory(e.rel.trim_end_matches('/'), opts)?;
+                } else if e.link {
+                    #[cfg(unix)]
+                    {
+                        let target = std::fs::read_link(&e.abs)?;
+                        z.add_symlink(&e.rel, &target.to_string_lossy(), opts)?;
+                    }
+                    #[cfg(not(unix))]
+                    { let _ = (z, e); }
                 } else {
                     z.start_file(&e.rel, opts)?;
                     z.write_all(&std::fs::read(&e.abs)?)?;

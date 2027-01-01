@@ -47,7 +47,7 @@ pub fn on_ctrl_c() {
     progress::emit_json(&serde_json::json!({"event":"cancel"}));
     mark_progress_finished();
     cleanup_all();
-    progress::eprint(&format!("{}已取消 (Ctrl+C){}", *progress::C_YELLOW, *progress::C_RESET));
+    progress::eprint(&format!("{}已取消 (Ctrl+C){}", progress::C_YELLOW, progress::C_RESET));
     std::process::exit(130);
 }
 
@@ -98,6 +98,6 @@ pub fn die(msg: &str, code: i32) -> ! {
     progress::emit_json(&serde_json::json!({"event":"error","message":msg}));
     mark_progress_finished();
     cleanup_all();
-    progress::eprint(&format!("{}{}{}", *progress::C_RED, msg, *progress::C_RESET));
+    progress::eprint(&format!("{}{}{}", progress::C_RED, msg, progress::C_RESET));
     std::process::exit(code);
 }

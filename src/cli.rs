@@ -67,7 +67,7 @@ fn parse(argv: &[String]) -> Result<Args, i32> {
             *self.i += 1;
             if *self.i >= self.argv.len() {
                 eprint(&format!("{}缺少参数值: {}{}",
-                    *progress::C_RED, self.cur(), *progress::C_RESET));
+                    progress::C_RED, self.cur(), progress::C_RESET));
                 return Err(2);
             }
             Ok(self.argv[*self.i].clone())
@@ -101,7 +101,7 @@ fn parse(argv: &[String]) -> Result<Args, i32> {
             "--out-archive" => a.out_archive = Some(p.val()?),
             "-h" | "--help" => a.help = true,
             _ if k.starts_with('-') && k != "-" => {
-                eprint(&format!("{}未知选项: {}{}", *progress::C_RED, k, *progress::C_RESET));
+                eprint(&format!("{}未知选项: {}{}", progress::C_RED, k, progress::C_RESET));
                 return Err(2);
             }
             _ => positional.push(k),
@@ -132,7 +132,7 @@ pub fn run(argv: Option<Vec<String>>) -> i32 {
     }
     if let Some(l) = Some(a.layout.as_str()) {
         if Layout::parse(l).is_err() {
-            eprint(&format!("{}不支持的布局: {}{}", *progress::C_YELLOW, a.layout, *progress::C_RESET));
+            eprint(&format!("{}不支持的布局: {}{}", progress::C_YELLOW, a.layout, progress::C_RESET));
             return 2;
         }
     }
@@ -145,10 +145,10 @@ pub fn run(argv: Option<Vec<String>>) -> i32 {
     let pfmt = a.archive.clone().unwrap_or_else(|| if a.no_comp { "tar".into() } else { AF::STUB_DEFAULT.into() });
     let fmt = match AF::pick_format(&pfmt) {
         Ok(f) => f,
-        Err(e) => { eprint(&format!("{}{}{}", *progress::C_RED, e, *progress::C_RESET)); return 2; }
+        Err(e) => { eprint(&format!("{}{}{}", progress::C_RED, e, progress::C_RESET)); return 2; }
     };
     if !AF::stream_accepts(&fmt) {
-        eprint(&format!("{}格式 {} 不支持流式写出{}", *progress::C_RED, fmt.name, *progress::C_RESET));
+        eprint(&format!("{}格式 {} 不支持流式写出{}", progress::C_RED, fmt.name, progress::C_RESET));
         return 2;
     }
 
@@ -160,10 +160,10 @@ pub fn run(argv: Option<Vec<String>>) -> i32 {
         }
         let name = a.name.clone().unwrap_or_else(|| derive_wincur_name(&wp));
         let mode = if a.system_install { "system" } else { "user" };
-        eprint(&format!("{}wincur: 转换 {} → {}（模式 {}）{}", *progress::C_CYAN, wp, name, mode, *progress::C_RESET));
+        eprint(&format!("{}wincur: 转换 {} → {}（模式 {}）{}", progress::C_CYAN, wp, name, mode, progress::C_RESET));
         match crate::wincur::convert_wincur_to_theme(&wp, &name, a.install_path.as_deref()) {
             Ok(p) => { progress::emit_json(&serde_json::json!({"event":"result","wincur":p})); return 0; }
-            Err(e) => { eprint(&format!("{}{}{}", *progress::C_RED, e, *progress::C_RESET)); return 1; }
+            Err(e) => { eprint(&format!("{}{}{}", progress::C_RED, e, progress::C_RESET)); return 1; }
         }
     }
 
@@ -220,7 +220,7 @@ pub fn run(argv: Option<Vec<String>>) -> i32 {
     core::generate(&src, &out, layout, !a.no_comp, &sys_dir, &pfmt, a.level);
     if let Some(oa) = a.out_archive.as_deref() {
         core::write_out_archive(&out, Some(oa));
-        eprint(&format!("{}已抠出归档: {}{}", *progress::C_GREEN, oa, *progress::C_RESET));
+        eprint(&format!("{}已抠出归档: {}{}", progress::C_GREEN, oa, progress::C_RESET));
     }
     0
 }

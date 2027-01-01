@@ -53,7 +53,7 @@ fn download_url(url: &str) -> PathBuf {
         .timeout(std::time::Duration::from_secs(120))
         .call()
         .unwrap_or_else(|e| errors::die(&format!("下载失败 {url}: {e}"), 1));
-    let path = resp.get_url().path().to_string();
+    let path = resp.get_url().to_string();
     let fname = Path::new(&path)
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())

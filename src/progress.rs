@@ -33,7 +33,7 @@ fn color_enabled() -> bool {
     if env_truthy("FORCE_COLOR") || env_truthy("MAKE_TERMERR") {
         return true;
     }
-    std::io::IsTerminal::is_terminal(std::io::stderr())
+    std::io::IsTerminal::is_terminal(&std::io::stderr())
 }
 
 fn c(on: bool, code: &'static str) -> &'static str {
@@ -41,12 +41,11 @@ fn c(on: bool, code: &'static str) -> &'static str {
 }
 
 // 颜色判定依赖运行期环境（NO_COLOR / TERM / TTY 等），无法写成 const fn，
-// 故用 LazyLock 延迟初始化；调用点写 `*progress::C_RED`。
+// 颜色常量：运行期一次性求值（NO_COLOR / TERM / TTY），调用点直接写 C_RED / progress::C_RED。
 macro_rules! color_static {
     ($($name:ident => $code:expr),+ $(,)?) => {
         $(#[allow(non_upper_case_globals)]
-        pub static $name: std::sync::LazyLock<&'static str> =
-            std::sync::LazyLock::new(|| c(color_enabled(), $code));)+
+        pub static $name: &str = c(color_enabled(), $code);)+
     };
 }
 color_static! {
@@ -128,7 +127,7 @@ pub fn tty_interactive() -> bool {
     if opt_json() && !opt_force_log() {
         return false;
     }
-    if !std::io::IsTerminal::is_terminal(std::io::stderr()) {
+    if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
         return false;
     }
     if std::env::var("TERM").as_deref() == Ok("dumb") {
@@ -265,7 +264,7 @@ impl Progress {
                 C_RESET
             )
         } else {
-            format!("[{}{}{}] {}{:5.1}?%{}", C_DIM, "-".repeat(BAR_WIDTH), C_RESET, C_DIM, 0.0, C_RESET)
+            format!("[{}{}{}] {}{:5.1}%{}", C_DIM, "-".repeat(BAR_WIDTH), C_RESET, C_DIM, 0.0, C_RESET)
         }
     }
 

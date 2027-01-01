@@ -2,7 +2,7 @@
 //! 环形指示、流式光带。全部由 egui 每帧绘制，无定时器“跳帧”动画。
 
 use eframe::egui::{self, Color32, Pos2, Rect, Rounding, Stroke, Vec2};
-use super::bezier::{self, BEZIER_BACK, BEZIER_OUT, Cubic, Follow, SplineTrack, Tween, Vec2 as BV};
+use super::bezier::{self, BEZIER_BACK, BEZIER_EASE, BEZIER_OUT, Cubic, Follow, SplineTrack, Tween, Vec2 as BV};
 
 const ACCENT: Color32 = Color32::from_rgb(0x3d, 0xae, 0xe9);
 const ACCENT_HOVER: Color32 = Color32::from_rgb(0x2f, 0x9b, 0xd4);
@@ -47,7 +47,7 @@ impl LiveBar {
     pub fn paint(&self, ui: &mut egui::Ui, rect: Rect, time: f64) {
         let p = ui.painter();
         p.rect_filled(rect, Rounding::same(4.0), TRACK);
-        let w = (rect.width() * (self.val.value / 100.0).clamp(0.0, 1.0)).max(if self.val.value > 0.0 { 6.0 } else { 0.0 });
+        let w = (rect.width() * (self.val.value / 100.0).clamp(0.0, 1.0) as f32).max(if self.val.value > 0.0 { 6.0 } else { 0.0 });
         if w > 0.0 {
             let mut fill = Rect::from_min_size(rect.min, Vec2::new(w, rect.height()));
             let mut r = Rounding::same(4.0);
@@ -55,7 +55,7 @@ impl LiveBar {
             if fill.width() < 8.0 { r = Rounding::same(fill.width() / 2.0); }
             p.rect_filled(fill, r, ACCENT);
             // 流动光带（活的）
-            let band = (time * 0.9).rem_euclid(1.0);
+            let band = (time * 0.9).rem_euclid(1.0) as f32;
             let cx = fill.min.x + band * fill.width().max(1.0);
             let hl = Rect::from_center_size(Pos2::new(cx, fill.center().y), Vec2::new(38.0, fill.height()));
             let g = (self.glow * 90.0 + 40.0) as u8;
@@ -153,7 +153,7 @@ impl DialogAnim {
 
         // 内容区（子 Ui）
         let mut ui = egui::Ui::new(ctx.clone(), layer.id, egui::UiBuilder::new().id_salt("xcurProgressDialog").max_rect(dlg.shrink2(Vec2::new(24.0, 20.0))));
-        ui.set_opacity(a as f32);
+        ui.set_opacity(a);
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.add_space(26.0);

@@ -20,7 +20,6 @@ const BOTTOM_H: f32 = 34.0;
 const TITLE: &str = "xcur-gen";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page { Package, Generate, Install }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,9 +199,9 @@ impl App {
         ui.painter().rect_filled(rect, 8.0, bg);
         if cur { ui.painter().rect_stroke(rect.shrink(0.5), 8.0, Stroke::new(1.0, Color32::from_rgb(0x3d, 0xae, 0xe9))); }
         let mut x = rect.left() + 12.0;
-        ui.painter().text(EgVec2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, icon, egui::FontId::proportional(17.0), Color32::WHITE);
+        ui.painter().text(Pos2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, icon, egui::FontId::proportional(17.0), Color32::WHITE);
         x += 26.0;
-        ui.painter().text(EgVec2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0),
+        ui.painter().text(Pos2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0),
             if cur || hov { Color32::WHITE } else { Color32::from_gray(160) });
         resp.clicked()
     }

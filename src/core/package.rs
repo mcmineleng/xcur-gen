@@ -18,7 +18,7 @@ pub fn package_theme(name: &str, src: &str, out_opt: Option<&str>, pfmt: &str, l
             let t = crate::meta::parse_output_meta(o);
             match t {
                 crate::meta::OutputTarget::Path(p) => p.to_string_lossy().into_owned(),
-                _ => errors::die!("--package 的输出仅接受路径", 2),
+                _ => errors::die("20142014package 76848f9351fa4ec563a553d78ddf5f84", 2),
             }
         }
         None => format!("{}.{}", name, fmt.ext),
@@ -47,7 +47,7 @@ pub fn package_theme(name: &str, src: &str, out_opt: Option<&str>, pfmt: &str, l
     std::fs::rename(&tmp, &out_path).unwrap_or_else(|e| errors::die(&format!("重命名输出失败: {e}"), 1));
     prog.finish();
     progress::emit_json(&serde_json::json!({"event":"package","name":name,"out":out,"bytes":total}));
-    progress::eprint(&format!("{}已打包 {} → {}{}", *progress::C_GREEN, name, out_path.display(), *progress::C_RESET));
+    progress::eprint(&format!("{}已打包 {} → {}{}", progress::C_GREEN, name, out_path.display(), progress::C_RESET));
     out
 }
 
@@ -64,5 +64,5 @@ pub fn write_out_archive(installer: &str, out: Option<&str>) {
         None => p.with_extension("tar.gz"),
     };
     std::fs::write(&outp, payload).unwrap_or_else(|e| errors::die(&format!("写出归档失败: {e}"), 1));
-    progress::eprint(&format!("{}已抠出归档: {}{}", *progress::C_GREEN, outp.display(), *progress::C_RESET));
+    progress::eprint(&format!("{}已抠出归档: {}{}", progress::C_GREEN, outp.display(), progress::C_RESET));
 }
