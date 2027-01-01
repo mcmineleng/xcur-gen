@@ -341,7 +341,19 @@ if _FLUENT_OK:
             self._build_pages()
             self._build_nav()
             self._build_bottom()
+            self._setup_glass()
             self._switch("package")
+
+        def _setup_glass(self):
+            """垫一层自绘毛玻璃背景（失败/关闭则纯色降级，不影响功能）。"""
+            try:
+                from . import glassbg
+                self._glass = glassbg.make_glass(self)
+                # 让内容区浮在玻璃之上：导航/stacked 半透明，透出模糊底
+                if self._glass is not None:
+                    self._glass.lower()
+            except Exception:
+                self._glass = None
 
         def _build_pages(self):
             self.pages = {
