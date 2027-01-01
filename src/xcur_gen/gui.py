@@ -208,15 +208,26 @@ class SideButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumHeight(46)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setStyleSheet("""
-            QPushButton {
-                text-align: left; padding: 0 16px; border: none;
-                border-radius: 8px; color: #cdd6f4; font-size: 14px;
-                background: transparent;
-            }
-            QPushButton:hover { background: #313244; }
-            QPushButton:checked { background: #45475a; color: #cba6f7; font-weight: bold; }
-        """)
+        from . import theme
+        if theme.is_native_platform():
+            # 跟随系统：不硬编码颜色，交给系统 QSS / 调色板
+            self.setStyleSheet(
+                "QPushButton { text-align:left; padding:0 16px; border:none; "
+                "border-radius:8px; font-size:14px; background:transparent; }"
+                "QPushButton:hover { background:palette(mid); }"
+                "QPushButton:checked { background:palette(highlight); "
+                "color:palette(highlighted-text); font-weight:bold; }"
+            )
+        else:
+            t = theme.TOKENS
+            self.setStyleSheet(f"""
+                QPushButton {{ text-align:left; padding:0 16px; border:none;
+                    border-radius:8px; color:{t['text']}; font-size:14px;
+                    background:transparent; }}
+                QPushButton:hover {{ background:{t['border']}; }}
+                QPushButton:checked {{ background:{t['accent']};
+                    color:{t['accent_text']}; font-weight:bold; }}
+            """)
 
 
 # ======================= 各功能页 =======================
@@ -227,11 +238,20 @@ class BasePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 12)
         lay.setSpacing(10)
+        from . import theme
+        native = theme.is_native_platform()
+        t = theme.TOKENS
         h = QLabel(title)
-        h.setStyleSheet("font-size: 20px; font-weight: bold; color: #cba6f4;")
+        h.setStyleSheet(
+            "font-size: 20px; font-weight: bold;"
+            + ("" if native else f" color:{t['accent']};")
+        )
         d = QLabel(desc)
         d.setWordWrap(True)
-        d.setStyleSheet("color: #a6adc8; font-size: 12px;")
+        d.setStyleSheet(
+            "font-size: 12px;"
+            + ("" if native else f" color:{t['text_dim']};")
+        )
         lay.addWidget(h)
         lay.addWidget(d)
         lay.addSpacing(6)
@@ -239,9 +259,11 @@ class BasePage(QWidget):
     # ---------- 复用控件工厂 ----------
     def _path_row(self, label, placeholder, is_dir=False, browse=True):
         row = QHBoxLayout()
+        from . import theme
         lab = QLabel(label)
         lab.setFixedWidth(96)
-        lab.setStyleSheet("color: #cdd6f4;")
+        if not theme.is_native_platform():
+            lab.setStyleSheet(f"color:{theme.TOKENS['text']};")
         ed = QLineEdit()
         ed.setPlaceholderText(placeholder)
         ed.setStyleSheet(self._input_style())
@@ -260,14 +282,23 @@ class BasePage(QWidget):
         return row, ed
 
     def _input_style(self):
-        return ("QLineEdit { background:#11111b; color:#cdd6f4; border:1px solid #45475a; "
-                "border-radius:6px; padding:6px 8px; } "
-                "QLineEdit:focus { border-color:#cba6f7; }")
+        from . import theme
+        if theme.is_native_platform():
+            # 跟随系统：不硬编码背景/边框，用系统输入框外观
+            return ""
+        t = theme.TOKENS
+        return (f"QLineEdit {{ background:{t['base']}; color:{t['text']}; "
+                f"border:1px solid {t['border']}; border-radius:6px; padding:6px 8px; }} "
+                f"QLineEdit:focus {{ border-color:{t['accent']}; }}")
 
     def _btn_style(self):
-        return ("QPushButton { background:#45475a; color:#cdd6f4; border:none; "
-                "border-radius:6px; padding:6px 14px; } "
-                "QPushButton:hover { background:#585b70; }")
+        from . import theme
+        if theme.is_native_platform():
+            return ""
+        t = theme.TOKENS
+        return (f"QPushButton {{ background:{t['surface']}; color:{t['text']}; "
+                f"border:1px solid {t['border']}; border-radius:6px; padding:6px 14px; }} "
+                f"QPushButton:hover {{ border-color:{t['accent']}; }}")
 
     def _pick_dir(self, ed):
         d = QFileDialog.getExistingDirectory(self, "选择目录", ed.text() or str(Path.home()))
@@ -467,19 +498,31 @@ class MainWindow(QMainWindow):
         self._apply_theme()
 
     def _apply_theme(self):
-        self.setStyleSheet("""
-            QMainWindow, QWidget { background:#1e1e2e; color:#cdd6f4;
-                font-family:"WenQuanYi Micro Hei","Microsoft YaHei",sans-serif; }
-            QTextEdit { background:#11111b; color:#a6adc8; border:1px solid #45475a;
-                border-radius:6px; font-family:monospace; font-size:12px; }
-            QProgressBar { background:#11111b; border:1px solid #45475a; border-radius:6px;
-                text-align:center; color:#cdd6f4; }
-            QProgressBar::chunk { background:#cba6f7; border-radius:5px; }
-            QComboBox { background:#11111b; color:#cdd6f4; border:1px solid #45475a;
-                border-radius:6px; padding:4px 8px; }
-            QComboBox::drop-down { border:none; }
-            QSpinBox, QLineEdit { background:#11111b; }
-            QScrollBar { background:#11111b; }
+        from . import theme
+        if theme.is_native_platform():
+            # Linux/其他：跟随系统 Qt 主题，不铺全局深色 QSS。
+            # 只设一个中性字体族，避免硬编码背景色破坏原生观感。
+            self.setStyleSheet(
+                'QMainWindow, QWidget { font-family:"WenQuanYi Micro Hei",'
+                '"Microsoft YaHei","PingFang SC",sans-serif; }'
+            )
+            return
+        # Windows / macOS：Fusion + Breeze 浅色（token 驱动）
+        t = theme.TOKENS
+        self.setStyleSheet(f"""
+            QMainWindow, QWidget {{ background:{t['window']}; color:{t['text']};
+                font-family:"Microsoft YaHei","PingFang SC","WenQuanYi Micro Hei",sans-serif; }}
+            QTextEdit {{ background:{t['mono_bg']}; color:{t['mono_fg']};
+                border:1px solid {t['border']}; border-radius:6px;
+                font-family:monospace; font-size:12px; }}
+            QProgressBar {{ background:{t['base']}; border:1px solid {t['border']};
+                border-radius:6px; text-align:center; color:{t['text']}; }}
+            QProgressBar::chunk {{ background:{t['progress_chunk']}; border-radius:5px; }}
+            QComboBox {{ background:{t['base']}; color:{t['text']};
+                border:1px solid {t['border']}; border-radius:6px; padding:4px 8px; }}
+            QComboBox::drop-down {{ border:none; }}
+            QSpinBox, QLineEdit {{ background:{t['base']}; }}
+            QScrollBar {{ background:{t['base']}; }}
         """)
 
     def _build(self):
@@ -490,17 +533,36 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         # ---- 侧边栏 ----
+        from . import theme
+        native = theme.is_native_platform()
+        t = theme.TOKENS
         side = QFrame()
         side.setFixedWidth(180)
-        side.setStyleSheet("QFrame { background:#181825; border-right:1px solid #313244; }")
+        if native:
+            # 跟随系统：侧栏用调色板 window 底色 + 细边框，不硬编码深色
+            side.setStyleSheet(
+                "QFrame { background:palette(window); "
+                "border-right:1px solid palette(mid); }"
+            )
+        else:
+            side.setStyleSheet(
+                f"QFrame {{ background:{t['surface']}; "
+                f"border-right:1px solid {t['border']}; }}"
+            )
         sv = QVBoxLayout(side)
         sv.setContentsMargins(10, 16, 10, 16)
         sv.setSpacing(8)
         logo = QLabel("xcur-gen")
-        logo.setStyleSheet("font-size:16px; font-weight:bold; color:#cba6f7; padding:0 8px;")
+        logo.setStyleSheet(
+            "font-size:16px; font-weight:bold; padding:0 8px;"
+            + ("" if native else f"color:{t['accent']};")
+        )
         sv.addWidget(logo)
         sub = QLabel("光标主题工具")
-        sub.setStyleSheet("font-size:11px; color:#6c7086; padding:0 8px;")
+        sub.setStyleSheet(
+            "font-size:11px; padding:0 8px;"
+            + (f"color:{t['text_dim']};" if not native else "")
+        )
         sv.addWidget(sub)
         sv.addSpacing(12)
         self.nav = {}
@@ -513,7 +575,10 @@ class MainWindow(QMainWindow):
         sv.addStretch(1)
         # 关于
         about = QLabel("PySide6 · 直接调函数\n无额外子进程")
-        about.setStyleSheet("font-size:10px; color:#585b70; padding:0 8px;")
+        about.setStyleSheet(
+            "font-size:10px; padding:0 8px;"
+            + (f"color:{t['text_faint']};" if not native else "")
+        )
         sv.addWidget(about)
         root.addWidget(side)
 
@@ -656,12 +721,26 @@ def run_gui(argv=None):
     """前台运行 GUI，阻塞直到窗口关闭，返回退出码。
 
     由 ``xcur-gen --gui`` 同进程调用，不另起子进程。
+
+    样式策略：Linux/其他平台跟随系统 Qt 主题（不干预）；
+    Windows/macOS 用 Fusion + Breeze 浅色兜底。见 theme.py。
     """
+    from . import theme
     app = QApplication.instance() or QApplication(list(argv or []))
     app.setApplicationName("xcur-gen GUI")
+    # 平台样式：原生平台不动，Win/Mac 兜底浅色
+    theme.apply_app_style(app)
     w = MainWindow()
     w.show()
-    return app.exec()
+    try:
+        return app.exec()
+    except KeyboardInterrupt:
+        # 终端 Ctrl+C：当作正常退出，不把堆栈打到用户脸上
+        try:
+            w.close()
+        except Exception:
+            pass
+        return 130
 
 
 def main():
