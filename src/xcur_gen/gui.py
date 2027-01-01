@@ -750,18 +750,23 @@ def run_gui(argv=None):
     w.show()
 
     # ---- Ctrl+C -> 立即退出 ----
-    # 关键点：Qt 事件循环跑在 C++ 里，Python 的 SIGINT 处理器返回后，
-    # 事件循环仍阻塞在 poll/select，不会自己醒来去跑 QTimer.singleShot，
-    # 于是“按了 Ctrl+C 要等下一次事件（点一下/刷新）才退出”。
-    # 正确做法：self-pipe —— 信号处理器里写一个字节唤醒事件循环，
-    # 由 QSocketNotifier 在主线程立即触发真正退出。Windows 无 os.pipe 的 fd，
-    # 退化用 QTimer 轮询。
-    _prev = None
+    # 坑（之前“要点一下才退”的根因）：
+    #   Qt 事件循环跑在 C++ 里，Python 的 SIGINT 处理器只有解释器跑字节码时才执行；
+    #   事件循环阻塞在 poll 时不跑 Python，所以单靠 signal.signal() 处理器里调
+    #   app.quit() 不生效——而且 app.quit() 不是 async-signal-safe，在信号处理器
+    #   里调 C++ Qt 属未定义行为，往往要等下次事件才被调度进去（=“点一下才退”）。
+    # 正确做法（Qt 官方 unix-signals + CPython set_wakeup_fd）：
+    #   信号处理器里【只写 1 字节】到一个 socketpair/pipe，绝不碰 Qt；
+    #   把这 fd 交给 QSocketNotifier，事件循环被内核唤醒后在【主线程】安全退出。
+    #   同时用 signal.set_wakeup_fd 让 CPython 底层信号也自动写同一 fd，
+    #   双保险，唤醒即时、无需轮询定时器。
+    _prev_sig = None
+    _prev_wakeup_fd = -1
     _state = {"closing": False}
     _wakeup = {"r": None, "w": None, "notifier": None, "timer": None}
 
     def _do_quit():
-        """真正退出：设中断标志 + 关窗 + 退出事件循环（幂等）。"""
+        """主线程安全退出（由 QSocketNotifier 触发，绝不在信号处理器里调）。"""
         if _state["closing"]:
             return
         _state["closing"] = True
@@ -770,7 +775,6 @@ def run_gui(argv=None):
             _er.INTERRUPTED = True
         except Exception:
             pass
-        # 关窗（走 closeEvent/清理）；若窗口拒关也强制 quit
         try:
             w.close()
         except Exception:
@@ -780,29 +784,20 @@ def run_gui(argv=None):
         except Exception:
             pass
 
-    # 自管道：信号处理器只做 async-signal-safe 的 os.write
-    def _sigint_write(_signum=None, _frame=None):
-        fd = _wakeup.get("w")
-        if fd is not None:
+    def _on_wakeup_read(*_a):
+        # 排干字节，避免 notifier 反复触发
+        r = _wakeup.get("r")
+        if r is not None:
             try:
-                os.write(fd, b"\x01")
+                while True:
+                    chunk = os.read(r, 1024)
+                    if not chunk:
+                        break
             except Exception:
                 pass
-        # 兜底：某些平台 write 了也可能不被调度，直接尝试退出（幂等安全）
         _do_quit()
 
     try:
-        _on_wakeup = None
-
-        def _on_wakeup_read():
-            try:
-                r = _wakeup.get("r")
-                if r is not None:
-                    os.read(r, 1)
-            except Exception:
-                pass
-            _do_quit()
-
         if os.name == "posix" and hasattr(os, "pipe"):
             r, wfd = os.pipe()
             _wakeup["r"], _wakeup["w"] = r, wfd
@@ -815,19 +810,31 @@ def run_gui(argv=None):
             notifier = QSocketNotifier(r, QSocketNotifier.Read)
             notifier.activated.connect(_on_wakeup_read)
             _wakeup["notifier"] = notifier  # 持有引用防 GC
-        else:
+            # 让 CPython 底层 C 信号处理器收到信号时自动写这个 fd（即时唤醒）
+            try:
+                _prev_wakeup_fd = signal.set_wakeup_fd(wfd)
+            except Exception:
+                _prev_wakeup_fd = -1
+
+        # Python 级处理器：只置标志（不用它碰 Qt；真正退出交给 notifier）
+        def _sigint_handler(_signum=None, _frame=None):
+            _state["closing"] = _state["closing"]  # no-op，占位
+        try:
+            _prev_sig = signal.signal(signal.SIGINT, _sigint_handler)
+        except (ValueError, OSError):
+            _prev_sig = None
+
+        # 非 posix（Windows）：没有可靠的自管道，退化用 QTimer 轮询让解释器跑
+        if not (os.name == "posix" and hasattr(os, "pipe")):
             from PySide6.QtCore import QTimer
             t = QTimer()
             t.setInterval(100)
-            t.timeout.connect(lambda: None)  # 让 Python 定期运行以处理信号
+            t.timeout.connect(lambda: None)
             t.start()
             _wakeup["timer"] = t
-
-        _prev = signal.signal(signal.SIGINT, _sigint_write)
     except (ValueError, OSError):
-        _prev = None
+        _prev_sig = None
 
-    # 窗口正常关闭时也要标记，避免把正常关窗误报成 130
     def _on_about_to_quit():
         try:
             from . import errors as _er
@@ -845,19 +852,24 @@ def run_gui(argv=None):
     try:
         rc = app.exec()
     except KeyboardInterrupt:
-        # 兜底：极少数环境仍抛出，安静退出不糊堆栈
         _do_quit()
         rc = 130
     finally:
-        if _prev is not None:
+        # 恢复 wakeup fd 与信号处理器，避免污染同进程后续代码
+        if _prev_wakeup_fd != -1:
             try:
-                signal.signal(signal.SIGINT, _prev)
-            except (ValueError, OSError):
+                signal.set_wakeup_fd(_prev_wakeup_fd)
+            except Exception:
                 pass
-        # 清理 self-pipe
-        for k in ("notifier", "timer"):
+        if _prev_sig is not None:
             try:
-                _wakeup[k] = None
+                signal.signal(signal.SIGINT, _prev_sig)
+            except Exception:
+                pass
+        n = _wakeup.get("notifier")
+        if n is not None:
+            try:
+                n.setEnabled(False)
             except Exception:
                 pass
         for key in ("r", "w"):

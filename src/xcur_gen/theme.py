@@ -224,13 +224,13 @@ def native_file_dialog(kind, parent, title, start_dir, filt=""):
     from PySide6.QtCore import Qt
 
     app = QApplication.instance()
-    # 弹框前：确保“允许原生对话框”属性打开
+    # 确保“允许原生对话框”属性打开（自绘只能由 DontUseNativeDialog 显式触发）
     try:
         app.setAttribute(Qt.AA_DontUseNativeDialogs, False)
     except Exception:
         pass
 
-    # 兜底平台铺了 app 级 QSS 会让 Qt 强制自绘对话框 -> 临时摘掉
+    # 兜底平台铺了 app 级 QSS 会让 Qt 强制自绘对话框 -> 弹框前临时摘掉
     saved_ss = None
     if app is not None:
         try:
@@ -241,28 +241,21 @@ def native_file_dialog(kind, parent, title, start_dir, filt=""):
             saved_ss = None
 
     try:
-        dlg = QFileDialog(parent, title, start_dir)
-        dlg.setWindowTitle(title)
-        # 明确要求原生；不支持时 Qt 自行退化，但绝大多数桌面都支持
-        dlg.setOption(QFileDialog.DontUseNativeDialog, False)
-        if filt:
-            dlg.setNameFilter(filt)
+        # 用静态方法：Qt 官方路径，Linux 上才会真正走桌面原生后端
+        # （KDE=Breeze / GNOME=Portal-Gtk）。自己 new QFileDialog + setFileMode
+        # + exec() 在 Linux 容易退化成 Qt 自绘（看着像“手搓弹窗”）。
         if kind == "dir":
-            dlg.setFileMode(QFileDialog.Directory)
-            dlg.setOption(QFileDialog.ShowDirsOnly, True)
-        elif kind == "save":
-            dlg.setAcceptMode(QFileDialog.AcceptSave)
-            dlg.setFileMode(QFileDialog.AnyFile)
-        else:  # open
-            dlg.setAcceptMode(QFileDialog.AcceptOpen)
-            dlg.setFileMode(QFileDialog.ExistingFile)
-
-        if dlg.exec() == QFileDialog.Accepted:
-            files = dlg.selectedFiles()
-            return files[0] if files else ""
-        return ""
+            d = QFileDialog.getExistingDirectory(parent, title, start_dir)
+            return d or ""
+        if kind == "save":
+            sel = filt or "所有文件 (*)"
+            path, _ = QFileDialog.getSaveFileName(parent, title, start_dir, sel)
+            return path or ""
+        # open
+        sel = filt or "所有文件 (*)"
+        path, _ = QFileDialog.getOpenFileName(parent, title, start_dir, sel)
+        return path or ""
     finally:
-        # 装回 app 级 QSS（兜底平台）
         if app is not None and saved_ss:
             try:
                 app.setStyleSheet(saved_ss)
