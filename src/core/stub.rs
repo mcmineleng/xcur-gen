@@ -9,7 +9,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
-use crate::archive_formats::{self, Fmt};
+use crate::archive_formats::{self, Fmt, TarComp};
 use crate::errors;
 use crate::progress;
 
@@ -107,55 +107,6 @@ pub fn stream_archive<W: Write + std::io::Seek>(fmt: &Fmt, src_dir: &Path, w: W,
     let mut c = Counting { w, n: 0 };
     match fmt.kind {
         archive_formats::Kind::Tar => {
-            write_tar(fmt, src_dir, &mut c, level)?;
-        }
-        archive_formats::Kind::Zip => {
-            let opts = zip::write::FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated);
-            let mut z = zip::ZipWriter::new(&mut c);
-            for (rel, abs, is_dir) in walk(src_dir)? {
-                let name = rel.to_string_lossy().replace('\\', "/");
-                if is_dir {
-                    z.add_directory(format!("{}/", name), opts)?;
-                } else {
-                    z.start_file(name, opts)?;
-                    let b = std::fs::read(&abs)?;
-                    z.write_all(&b)?;
-                }
-            }
-            z.finish()?;
-        }
-        _ => return Err(std::io::Error::other(format!("格式 {} 不支持流式写出", fmt.name))),
-    }
-    c.w.flush()?;
-    Ok(c.n)
-}
-
-/// 以 root 为归档根，仅打包 root/sub 下的条目（顶层目录名 = sub）。
-pub fn stream_archive_rooted(fmt: &Fmt, root: &Path, sub: &str, w: impl Write + std::io::Seek, level: Option<i32>) -> std::io::Result<u64> {
-    use tar::{Builder, Header};
-    struct E { rel: String, abs: std::path::PathBuf, dir: bool, link: bool }
-    fn walk2(root: &std::path::Path, sub: &str) -> std::io::Result<Vec<E>> {
-        let base = root.join(sub);
-        let mut out = Vec::new();
-        let mut stack = vec![base.clone()];
-        while let Some(d) = stack.pop() {
-            let mut rd = std::fs::read_dir(&d)?;
-            while let Some(e) = rd.next() {
-                let e = e?;
-                let p = e.path();
-                let ft = e.file_type()?;
-                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-                if ft.is_dir() { out.push(E { rel, abs: p.clone(), dir: true, link: false }); stack.push(p); }
-                else { out.push(E { rel, abs: p, dir: false, link: ft.is_symlink() }); }
-            }
-        }
-        out.sort_by(|a, b| a.rel.cmp(&b.rel));
-        Ok(out)
-    }
-    let entries = walk2(root, sub)?;
-    let mut c = Counting { w, n: 0 };
-    match fmt.kind {
-        archive_formats::Kind::Tar => {
             macro_rules! mk {
                 ($b:expr, $e:expr) => {{
                     let b = $b;
@@ -195,3 +146,49 @@ pub fn stream_archive_rooted(fmt: &Fmt, root: &Path, sub: &str, w: impl Write + 
                     std::io::Result::Ok(())
                 }};
             }
+            let lv = level.unwrap_or(6).clamp(0, 9) as u32;
+            match fmt.comp {
+                TarComp::None => {
+                    let mut b = Builder::new(&mut c);
+                    for e in &entries { mk!(&mut b, e)?; }
+                    b.finish()?;
+                }
+                TarComp::Gz => {
+                    let mut e = flate2::write::GzEncoder::new(&mut c, level_encoder(level));
+                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
+                    e.finish()?;
+                }
+                TarComp::Bz2 => {
+                    let mut e = bzip2::write::BzEncoder::new(&mut c, level_bz(level));
+                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
+                    e.finish()?;
+                }
+                TarComp::Xz => {
+                    let mut e = xz2::write::XzEncoder::new(&mut c, lv);
+                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
+                    e.finish()?;
+                }
+                TarComp::Zstd => {
+                    let mut e = zstd::stream::write::Encoder::new(&mut c, level.unwrap_or(3)).map_err(std::io::Error::other)?;
+                    { let mut b = Builder::new(&mut e); for en in &entries { mk!(&mut b, en)?; } b.finish()?; }
+                    e.finish()?;
+                }
+            }
+        }
+        _ => {
+            let opts = zip::write::FileOptions::default().compression_level(level.or(Some(6)));
+            let mut z = zip::ZipWriter::new(&mut c);
+            for e in &entries {
+                if e.dir {
+                    z.add_directory(format!("{}/", e.rel.trim_end_matches('/')), opts)?;
+                } else {
+                    z.start_file(&e.rel, opts)?;
+                    z.write_all(&std::fs::read(&e.abs)?)?;
+                }
+            }
+            z.finish()?;
+        }
+    }
+    c.w.flush()?;
+    Ok(c.n)
+}
