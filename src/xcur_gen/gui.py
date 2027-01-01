@@ -15,11 +15,15 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtCore import (
+    QObject, QThread, Signal, Qt, QPropertyAnimation, QEasingCurve, QTimer,
+)
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QStackedWidget, QVBoxLayout, QWidget, QFrame, QGraphicsOpacityEffect,
 )
+from PySide6.QtCore import QPropertyAnimation, QEasingCurve, QTimer
+from .anim import AnimatedProgressBar, EASE, EASE_OUT, EASE_BACK
 
 # ---- Fluent 组件（缺失时惰性报错，避免无 GUI 环境 import 崩）----
 try:
@@ -330,6 +334,43 @@ class InstallPage(BasePage):
 
 
 # ======================= 主窗口（Fluent）=======================
+
+def _disp_w(ch: str) -> int:
+    """字符显示宽度：CJK/全角算2列，其余算1列。"""
+    import unicodedata
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def _ellipsize_w(text: str, max_w: int) -> str:
+    """按显示宽度截断，中段省略，保证不超过 max_w 列。"""
+    if max_w <= 1:
+        return "…"
+    total = sum(_disp_w(c) for c in text)
+    if total <= max_w:
+        return text
+    # 预留省略号2列，前后各分一半
+    budget = max_w - 2
+    head_w = budget // 2
+    tail_w = budget - head_w
+    def _take(s, want, reverse=False):
+        acc, out = 0, []
+        it = reversed(s) if reverse else s
+        for c in it:
+            w = _disp_w(c)
+            if acc + w > want:
+                break
+            acc += w
+            out.append(c)
+        return "".join(reversed(out) if reverse else out)
+    return _take(text, head_w) + "…" + _take(text, tail_w, reverse=True)
+
+
+_PROGRESS_TITLE = {
+    "package": "正在打包…",
+    "generate": "正在生成脚本…",
+    "install": "正在安装…",
+}
+
 if _FLUENT_OK:
 
     class MainWindow(FluentWindow):
@@ -343,6 +384,7 @@ if _FLUENT_OK:
             self._build_nav()
             self._build_bottom()
             self._setup_glass()
+            self._setup_rounded()
             self._switch("package")
 
         def _setup_glass(self):
@@ -373,74 +415,167 @@ if _FLUENT_OK:
                                  position=NavigationItemPosition.BOTTOM)
 
         def _build_bottom(self):
-            # 底部进度 + 日志，挂在每页下方不便，改为窗口底部条
-            bottom = QWidget(self)
-            bv = QVBoxLayout(bottom)
-            bv.setContentsMargins(24, 4, 24, 10)
-            bv.setSpacing(6)
-            ctrl = QHBoxLayout()
-            ctrl.setSpacing(12)
-            # Fluent 圆角细条进度条（带流光动画），替代方角 QProgressBar
-            self.progress = ProgressBar(bottom)
-            self.progress.setValue(0)
-            self.progress.setFixedHeight(8)      # Fluent 细条观感
-            # 百分比不在条体上，交给右侧独立小字标签
-            self.pct_label = CaptionLabel("0%", bottom)
-            self.cur_file = BodyLabel("", bottom)
-            self.run_btn = PrimaryPushButton("运行", bottom)
-            self.run_btn.clicked.connect(self._on_run)
-            self.cancel_btn = PushButton("取消", bottom)
+            """右下角按钮条（无日志框）+ 模态进度弹窗。"""
+            self._build_bottom_bar()
+            self._build_progress_dialog()
+
+        def _build_bottom_bar(self):
+            bar = QWidget(self)
+            bar.setObjectName("xcurBottomBar")
+            h = QHBoxLayout(bar)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(12)
+            self.status = CaptionLabel("", bar)
+            h.addWidget(self.status, 1)
+            self.cancel_btn = PushButton("取消", bar)
             self.cancel_btn.clicked.connect(self._on_cancel)
             self.cancel_btn.setEnabled(False)
-            ctrl.addWidget(self.progress, 5)
-            ctrl.addWidget(self.pct_label, 0)
-            ctrl.addWidget(self.cur_file, 3)
-            ctrl.addSpacing(8)
-            ctrl.addWidget(self.run_btn)
-            ctrl.addWidget(self.cancel_btn)
-            bv.addLayout(ctrl)
-            self.log_view = TextEdit(bottom)
-            self.log_view.setReadOnly(True)
-            self.log_view.setMaximumHeight(140)
-            bv.addWidget(self.log_view)
-            # 放到底部：加到 stackedWidget 之下
-            self.stackedWidget.setSizePolicy(
-                self.stackedWidget.sizePolicy().horizontalPolicy(),
-                self.stackedWidget.sizePolicy().verticalPolicy())
-            self._bottom = bottom
-            # FluentWindow 的中央是 stackedWidget；把 bottom 插到布局末尾
-            self._insert_bottom()
+            self.run_btn = PrimaryPushButton("开始打包", bar)
+            self.run_btn.clicked.connect(self._on_run)
+            h.addWidget(self.cancel_btn, 0)
+            h.addWidget(self.run_btn, 0)
+            bar.setFixedHeight(34)
+            self._bottom_bar = bar
+            self._place_bottom_bar()
 
-        def _insert_bottom(self):
-            # FluentWindow 结构：centralWidget -> hBoxLayout(nav, stackedWidget)
-            # 我们在 stackedWidget 外再包一层列：stacked + bottom
+        def _place_bottom_bar(self):
             try:
-                central = self.centralWidget()
-                lay = central.layout()
-                # 找到 stackedWidget 在布局中的项，替换为一个纵向容器
-                idx = None
-                for i in range(lay.count()):
-                    if lay.itemAt(i).widget() is self.stackedWidget:
-                        idx = i
-                        break
-                if idx is None:
-                    lay.addWidget(self._bottom)
-                    return
-                lay.removeWidget(self.stackedWidget)
-                wrap = QWidget(central)
-                wv = QVBoxLayout(wrap)
-                wv.setContentsMargins(0, 0, 0, 0)
-                wv.setSpacing(0)
-                wv.addWidget(self.stackedWidget, 1)
-                wv.addWidget(self._bottom, 0)
-                lay.insertWidget(idx, wrap, 1)
+                bar = self._bottom_bar
+                nav_w = 300 if self.width() > 720 else 0
+                bar.setFixedWidth(min(max(360, self.width() - nav_w - 48), 560))
+                bar.move(nav_w + (self.width() - nav_w - bar.width()) // 2,
+                         self.height() - bar.height() - 14)
+                bar.raise_()
             except Exception:
-                # 兜底：直接加到窗口布局底部
-                self.layout().addWidget(self._bottom)
+                pass
+
+        def _build_progress_dialog(self):
+            """模态进度弹窗 + 灰遮罩。"""
+            self.mask = QFrame(self)
+            self.mask.setObjectName("xcurMask")
+            self.mask.setStyleSheet("#xcurMask{background:rgba(0,0,0,0.35);border:none;}")
+            self.mask.hide()
+
+            self.dlg = QFrame(self)
+            self.dlg.setObjectName("xcurProgressDialog")
+            self.dlg.setFixedSize(420, 190)
+            dv = QVBoxLayout(self.dlg)
+            dv.setContentsMargins(24, 20, 24, 18)
+            dv.setSpacing(10)
+            self.dlg_title = SubtitleLabel("正在处理…", self.dlg)
+            dv.addWidget(self.dlg_title)
+            # 贝塞尔补间进度条（不瞬跳）
+            self.progress = AnimatedProgressBar(self.dlg)
+            self.progress.setFixedHeight(8)
+            self.progress.setTextVisible(False)
+            dv.addWidget(self.progress)
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            self.pct_label = CaptionLabel("0%", self.dlg)
+            self.size_label = CaptionLabel("", self.dlg)
+            row.addWidget(self.pct_label, 0)
+            row.addStretch(1)
+            row.addWidget(self.size_label, 0)
+            dv.addLayout(row)
+            self.cur_file = BodyLabel("", self.dlg)
+            self.cur_file.setWordWrap(True)
+            dv.addWidget(self.cur_file, 1)
+            h = QHBoxLayout()
+            h.addStretch(1)
+            dlg_cancel = PushButton("取消", self.dlg)
+            dlg_cancel.clicked.connect(self._on_cancel)
+            h.addWidget(dlg_cancel)
+            dv.addLayout(h)
+            self.dlg._opacity = QGraphicsOpacityEffect(self.dlg)
+            self.dlg.setGraphicsEffect(self.dlg._opacity)
+            self.dlg.hide()
+            self._sync_overlays()
+
+        def _sync_overlays(self):
+            if hasattr(self, "mask") and self.mask is not None:
+                self.mask.setGeometry(self.rect())
+            if hasattr(self, "dlg") and self.dlg is not None and self.dlg.isVisible():
+                r = self.rect()
+                self.dlg.move(r.center().x() - self.dlg.width() // 2,
+                              r.center().y() - self.dlg.height() // 2)
+
+        def resizeEvent(self, e):
+            super().resizeEvent(e)
+            if hasattr(self, "_place_bottom_bar"):
+                self._place_bottom_bar()
+            self._sync_overlays()
+
+        def moveEvent(self, e):
+            super().moveEvent(e)
+            self._sync_overlays()
+
+        def _show_progress(self, title):
+            self.dlg_title.setText(title)
+            self.progress.finish_immediate() if hasattr(self.progress, "finish_immediate") else None
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.pct_label.setText("0%")
+            self.size_label.setText("")
+            self.cur_file.setText("")
+            self.mask.show()
+            self.mask.raise_()
+            self.dlg.show()
+            self.dlg.raise_()
+            self._bottom_bar.raise_()
+            self._sync_overlays()
+            self._animate_dialog_in()
+
+        def _animate_dialog_in(self):
+            """弹窗淡入 + 从下往上移一点，用回过冲贝塞尔。"""
+            try:
+                self.dlg._opacity.setOpacity(0.0)
+                r = self.rect()
+                fx = r.center().x() - self.dlg.width() // 2
+                fy = r.center().y() - self.dlg.height() // 2
+                self.dlg.move(fx, fy + 14)
+                a_op = QPropertyAnimation(self.dlg._opacity, b"opacity", self)
+                a_op.setDuration(220)
+                a_op.setStartValue(0.0)
+                a_op.setEndValue(1.0)
+                a_op.setEasingCurve(EASE_OUT)
+                a_pos = QPropertyAnimation(self.dlg, b"pos", self)
+                a_pos.setDuration(300)
+                a_pos.setStartValue(self.dlg.pos())
+                a_pos.setEndValue(__import__("sys").modules["PySide6"].QtCore.QPoint(fx, fy))
+                a_pos.setEasingCurve(EASE_BACK)
+                a_op.start()
+                a_pos.start()
+                self.dlg._a_op = a_op
+                self.dlg._a_pos = a_pos
+            except Exception:
+                self.dlg._opacity.setOpacity(1.0)
+
+        def _hide_progress(self):
+            try:
+                self.dlg.hide()
+                self.mask.hide()
+            except Exception:
+                pass
+
+        def _setup_rounded(self):
+            """窗口圆角：Windows 走 DWM 原生；其他平台靠 KWin/合成器，失败静默。"""
+            try:
+                if sys.platform == "win32":
+                    import ctypes
+                    from ctypes import wintypes
+                    pref = wintypes.DWORD(2)  # DWMWCP_ROUND
+                    ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                        int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            except Exception:
+                pass
 
         # ---- 导航切换 ----
         def _switch(self, key):
             self.stackedWidget.setCurrentWidget(self.pages[key])
+            labels = {"package": "开始打包", "generate": "生成脚本", "install": "开始安装"}
+            if hasattr(self, "run_btn"):
+                self.run_btn.setText(labels.get(key, "运行"))
+
 
         # ---- 运行 ----
         def _on_run(self):
@@ -451,16 +586,19 @@ if _FLUENT_OK:
                 func, kwargs = page.run_spec()
             except NotImplementedError:
                 return
-            self.log_view.clear()
+            # 日志不进 GUI，照常输出到终端（Worker 不重定向 eprint）
+            self.progress.setRange(0, 100)
             self.progress.setValue(0)
             self.pct_label.setText("0%")
+            self.size_label.setText("")
             self.run_btn.setEnabled(False)
+            self._show_progress(_PROGRESS_TITLE.get(
+                getattr(page, "objectName", lambda: "")(), "正在处理…"))
             self.cancel_btn.setEnabled(True)
             self.thread = QThread(self)
             self.worker = Worker(func, kwargs)
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
-            self.worker.log.connect(self._append_log)
             self.worker.progress.connect(self._on_progress)
             self.worker.done.connect(self._on_done)
             self.thread.start()
@@ -471,16 +609,43 @@ if _FLUENT_OK:
             self.cancel_btn.setEnabled(False)
 
         def _append_log(self, s):
-            self.log_view.append(s)
+            # GUI 不显示日志：一律走终端
+            print(s, file=sys.stderr)
 
         def _on_progress(self, pct, cur):
             v = max(0, min(100, pct))
+            # 只设目标值，AnimatedProgressBar 内部用贝塞尔补间滑过去（不瞬跳）
             self.progress.setValue(v)
-            self.pct_label.setText(f"{v}%")
             if cur:
-                self.cur_file.setText(cur)
+                name = str(cur).replace("\\", "/").split("/")[-1] or str(cur)
+                # 按显示宽度截断（中文算2列），避免长路径撑坏弹窗
+                name = _ellipsize_w(name, 34)
+                self.cur_file.setText(name)
+            # 百分比数字跟着显示值走，不直接蹦到目标
+            self._tick_pct()
+
+        def _tick_pct(self):
+            try:
+                cur = self.progress.value_now()
+                self.pct_label.setText(f"{int(round(cur))}%")
+                if self.progress._anim.state() == QPropertyAnimation.Running:
+                    QTimer.singleShot(30, self._tick_pct)
+                else:
+                    self.pct_label.setText(f"{self.progress.value()}%")
+            except Exception:
+                pass
+
+        def _on_detail(self, done_h, total_h):
+            if done_h and total_h:
+                self.size_label.setText(f"{done_h} / {total_h}")
+            elif done_h:
+                self.size_label.setText(done_h)
 
         def _on_done(self, rc):
+            if rc == 0:
+                self.progress.finish_immediate()
+                self.pct_label.setText("100%")
+            QTimer.singleShot(450 if rc == 0 else 120, self._hide_progress)
             if self.thread:
                 self.thread.quit()
                 self.thread.wait()
@@ -488,6 +653,7 @@ if _FLUENT_OK:
             self.worker = None
             self.run_btn.setEnabled(True)
             self.cancel_btn.setEnabled(False)
+            self.status.setText({0: "完成", 130: "已取消"}.get(rc, f"失败（{rc}）"))
             if rc == 0:
                 self._toast("完成", InfoBarPosition.TOP)
             elif rc == 130:
