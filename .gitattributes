@@ -1,0 +1,9 @@
+# 新 Rust 工程：统一换行，避免 patch 应用时因 CRLF 产生差分
+* text=auto eol=lf
+*.sh text eol=lf
+*.rs text eol=lf
+*.png binary
+*.cur binary
+*.ani binary
+*.tar.gz binary
+*.xz binary

@@ -1,0 +1,11 @@
+//! xcur-gen 库入口
+pub mod archive_formats;
+pub mod cli;
+pub mod core;
+pub mod errors;
+pub mod meta;
+pub mod progress;
+pub mod theme;
+pub mod wincur;
+#[cfg(feature = "gui")]
+pub mod gui;
