@@ -114,14 +114,46 @@ def _apply_fusion_light(app: QApplication) -> None:
     """)
 
 
+def ensure_native_style(app: QApplication) -> None:
+    """Linux/原生平台：尽最大努力让 Qt 用上"系统样式"（Breeze 等）。
+
+    背景：PySide6 官方 wheel 自带的 Qt 只编译了 Fusion/Windows 两个样式插件，
+    没有 Breeze；系统包（pacman -S pyside6）链接系统 Qt，插件目录里有 breeze6.so，
+    才能跟随 KDE。这里做两件低风险的事：
+      1) 把常见系统 Qt 插件路径 addLibraryPath 补进去；
+      2) 能创建到 Breeze 就主动 setStyle，拿不到就保持系统默认、绝不强设 Fusion。
+    全程 try 包裹，任何一步失败都静默退回，不影响启动。
+    """
+    from PySide6.QtCore import QCoreApplication
+    for p in (
+        "/usr/lib/qt6/plugins", "/usr/lib64/qt6/plugins",
+        "/usr/local/lib/qt6/plugins", "/usr/local/lib64/qt6/plugins",
+    ):
+        try:
+            QCoreApplication.addLibraryPath(p)
+        except Exception:
+            pass
+    try:
+        names = QStyleFactory.keys()
+        for cand in ("Breeze", "breeze"):
+            if cand in names:
+                st = QStyleFactory.create(cand)
+                if st is not None:
+                    app.setStyle(st)
+                    break
+    except Exception:
+        pass
+
+
 def apply_app_style(app: QApplication) -> None:
     """在 QApplication 建好后调用一次。
 
-    Linux / 其他：什么都不做（跟随系统 Qt 主题，含 Breeze/Adwaita/Fusion 兜底）。
+    Linux / 其他：跟随系统 Qt 主题（尽力启用 Breeze），不铺任何全局 QSS。
     Windows / macOS：Fusion + Breeze 浅色兜底。
     """
     if is_native_platform():
-        # 跟随系统：不 setStyle、不 setPalette、不铺全局 QSS。
+        # 跟随系统：不 setPalette、不铺全局 QSS；仅尽力确保系统样式(Breeze)生效。
+        ensure_native_style(app)
         return
     _apply_fusion_light(app)
 

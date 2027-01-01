@@ -29,10 +29,11 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame, QLabel, QPushButton, QLineEdit,
     QFileDialog, QHBoxLayout, QVBoxLayout, QStackedWidget, QTextEdit,
     QCheckBox, QComboBox, QSpinBox, QGroupBox, QProgressBar, QSizePolicy,
-    QMessageBox, QStyle
+    QMessageBox, QStyle, QListView, QAbstractItemView,
 )
 from PySide6.QtCore import QObject, QThread, Signal, Qt
-from PySide6.QtGui import QFont, QIcon, QPainter, QColor, QPen
+from PySide6.QtGui import QFont, QIcon, QPainter, QColor, QPen, \
+    QStandardItemModel, QStandardItem
 
 
 # ======================= 工作线程：直接调函数 =======================
@@ -202,34 +203,48 @@ class Worker(QObject):
 
 
 # ======================= 侧边栏按钮 =======================
-class SideButton(QPushButton):
-    def __init__(self, text, key):
-        super().__init__(text)
-        self.key = key
-        self.setCheckable(True)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumHeight(46)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+class SideBar(QListView):
+    """KDE 设置中心风格侧栏导航（QListView 单选）。
+
+    原生平台：零 QSS —— Breeze 全权绘制，选中项天然整行 highlight 填充
+    （就像系统设置中心），不是“只有边框一蓝”的按钮态。
+    可勾选 QPushButton 在 Breeze 下是“按下按钮”外观，跟设置中心不一致，故弃用。
+    """
+
+    def __init__(self, items, on_pick):
+        super().__init__()
+        self._on_pick = on_pick
+        self._keys = [k for k, _ in items]
+        model = QStandardItemModel(self)
+        for _key, text in items:
+            it = QStandardItem(text)
+            it.setEditable(False)
+            it.setSelectable(True)
+            model.appendRow(it)
+        self.setModel(model)
+        self.setUniformItemSizes(True)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setCurrentIndex(model.index(0, 0))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         from . import theme
-        if theme.is_native_platform():
-            # 跟随系统：不硬编码颜色，交给系统 QSS / 调色板
-            theme.set_style(self,
-                "QPushButton { text-align:left; padding:0 16px; border:none; "
-                "border-radius:8px; font-size:14px; background:transparent; }"
-                "QPushButton:hover { background:palette(mid); }"
-                "QPushButton:checked { background:palette(highlight); "
-                "color:palette(highlighted-text); font-weight:bold; }"
-            )
-        else:
+        if not theme.is_native_platform():
+            # 仅 Win/Mac 兜底：Fusion 下没有 Breeze 行高亮，补一点 QSS
             t = theme.TOKENS
-            theme.set_style(self,f"""
-                QPushButton {{ text-align:left; padding:0 16px; border:none;
-                    border-radius:8px; color:{t['text']}; font-size:14px;
-                    background:transparent; }}
-                QPushButton:hover {{ background:{t['border']}; }}
-                QPushButton:checked {{ background:{t['accent']};
-                    color:{t['accent_text']}; font-weight:bold; }}
-            """)
+            self.setStyleSheet(
+                f"QListView {{ background:{t['surface']}; border:none; font-size:14px; }} "
+                f"QListView::item {{ padding:12px 16px; }} "
+                f"QListView::item:selected {{ background:{t['accent']}; "
+                f"color:{t['accent_text']}; }}"
+            )
+        self.selectionModel().currentChanged.connect(self._changed)
+
+    def _changed(self, cur, _prev):
+        if cur.isValid():
+            self._on_pick(self._keys[cur.row()])
+
+    def select_key(self, key):
+        if key in self._keys:
+            self.setCurrentIndex(self.model().index(self._keys.index(key), 0))
 
 
 # ======================= 各功能页 =======================
@@ -567,13 +582,12 @@ class MainWindow(QMainWindow):
         )
         sv.addWidget(sub)
         sv.addSpacing(12)
-        self.nav = {}
-        for key, text in [("package", "  📦  打包"), ("generate", "  📜  生成脚本"),
-                          ("install", "  💾  安装")]:
-            b = SideButton(text, key)
-            b.clicked.connect(lambda _=False, k=key: self._switch(k))
-            self.nav[key] = b
-            sv.addWidget(b)
+        self.sidebar = SideBar(
+            [("package", "  📦  打包"), ("generate", "  📜  生成脚本"),
+             ("install", "  💾  安装")],
+            on_pick=self._switch,
+        )
+        sv.addWidget(self.sidebar, 1)
         sv.addStretch(1)
         # 关于
         about = QLabel("PySide6 · 直接调函数\n无额外子进程")
@@ -642,8 +656,8 @@ class MainWindow(QMainWindow):
         self._switch('package')
 
     def _switch(self, key):
-        for k, b in self.nav.items():
-            b.setChecked(k == key)
+        if hasattr(self, "sidebar"):
+            self.sidebar.select_key(key)
         self.stack.setCurrentWidget(self.pages[key])
 
     # ---------- 运行 ----------
