@@ -56,44 +56,60 @@ struct Args {
 fn parse(argv: &[String]) -> Result<Args, i32> {
     let mut a = Args::default();
     a.layout = "local".into();
-    let mut i = 0;
+    let mut i = 0usize;
     let mut positional: Vec<String> = Vec::new();
-    while i < argv.len() {
-        let k = argv[i].as_str();
-        macro_rules! val {
-            ($n:expr) => {{
-                i += 1;
-                if i >= argv.len() { eprint(&format!("{}缺少参数值: {}{}", progress::C_RED, k, progress::C_RESET)); return Err(2); }
-                argv[i].clone()
-            }};
+
+    // 不用宏：宏体捕获不到外层的 i/argv，会触发宏卫生问题
+    struct P<'a> { i: &'a mut usize, argv: &'a [String] }
+    impl<'a> P<'a> {
+        fn cur(&self) -> &'a str { self.argv[*self.i].as_str() }
+        fn val(&mut self) -> Result<String, i32> {
+            *self.i += 1;
+            if *self.i >= self.argv.len() {
+                eprint(&format!("{}缺少参数值: {}{}",
+                    progress::C_RED, self.cur(), progress::C_RESET));
+                return Err(2);
+            }
+            Ok(self.argv[*self.i].clone())
         }
-        match k {
-            "-o" | "--output" => a.output = Some(val!()),
-            "--layout" => a.layout = val!(),
+    }
+
+    let mut p = P { i: &mut i, argv };
+    while *p.i < argv.len() {
+        let k = p.cur().to_string();
+        match k.as_str() {
+            "-o" | "--output" => a.output = Some(p.val()?),
+            "--layout" => a.layout = p.val()?,
             "--no-comp" => a.no_comp = true,
-            "--archive" => a.archive = Some(val!()),
-            "--level" => a.level = Some(val!().parse().map_err(|_| 2)?),
+            "--archive" => a.archive = Some(p.val()?),
+            "--level" => {
+                let v = p.val()?;
+                a.level = Some(v.parse().map_err(|_| { eprint("压缩级别须在 0-9"); 2 })?);
+            }
             "--json" => a.json = true,
             "--force-log" => a.force_log = true,
             "--install-mode" => a.install_mode = true,
-            "--install" => a.install = Some(val!()),
-            "--install-path" => a.install_path = Some(val!()),
+            "--install" => a.install = Some(p.val()?),
+            "--install-path" => a.install_path = Some(p.val()?),
             "--system-install" => a.system_install = true,
             "--force-install" => a.force_install = true,
-            "--sys-dir" => a.sys_dir = Some(val!()),
-            "--wincur" => a.wincur = Some(val!()),
-            "--name" => a.name = Some(val!()),
-            "--package" => a.package = Some(val!()),
-            "--package-dir" => a.package_dir = val!(),
-            "--out-archive" => a.out_archive = Some(val!()),
+            "--sys-dir" => a.sys_dir = Some(p.val()?),
+            "--wincur" => a.wincur = Some(p.val()?),
+            "--name" => a.name = Some(p.val()?),
+            "--package" => a.package = Some(p.val()?),
+            "--package-dir" => a.package_dir = p.val()?,
+            "--out-archive" => a.out_archive = Some(p.val()?),
             "-h" | "--help" => a.help = true,
-            _ if k.starts_with('-') && k != "-" => { eprint(&format!("{}未知选项: {}{}", progress::C_RED, k, progress::C_RESET)); return Err(2); }
-            _ => positional.push(k.into()),
+            _ if k.starts_with('-') && k != "-" => {
+                eprint(&format!("{}未知选项: {}{}", progress::C_RED, k, progress::C_RESET));
+                return Err(2);
+            }
+            _ => positional.push(k),
         }
-        i += 1;
+        *p.i += 1;
     }
     if positional.len() > 1 {
-        eprint("多余的位置参数");
+        eprint("只接受一个位置参数（主题目录）");
         return Err(2);
     }
     a.src = positional.pop();
