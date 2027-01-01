@@ -303,17 +303,17 @@ class BasePage(QWidget):
                 f"QPushButton:hover {{ border-color:{t['accent']}; }}")
 
     def _pick_dir(self, ed):
-        d = QFileDialog.getExistingDirectory(self, "选择目录", ed.text() or str(Path.home()))
+        d = native_file_dialog("dir", self, "选择目录", ed.text() or str(Path.home()))
         if d:
             ed.setText(d)
 
     def _pick_file(self, ed):
-        f, _ = QFileDialog.getOpenFileName(self, "选择文件", ed.text() or str(Path.home()))
+        f = native_file_dialog("open", self, "选择文件", ed.text() or str(Path.home()))
         if f:
             ed.setText(f)
 
     def _pick_save(self, ed, filt):
-        f, _ = QFileDialog.getSaveFileName(self, "保存为", ed.text() or str(Path.home()), filt)
+        f = native_file_dialog("save", self, "保存为", ed.text() or str(Path.home()), filt=filt)
         if f:
             ed.setText(f)
 
@@ -333,7 +333,7 @@ class PackagePage(BasePage):
         self.level.setToolTip("压缩级别 0-9，-1=默认")
         theme.set_style(self.level,self._input_style())
         self.comp = QCheckBox("压缩"); self.comp.setChecked(True)
-        theme.set_style(self.comp,"color:#cdd6f4;")
+        theme.set_style(self.comp,"color:{t_text};")
         opt.addWidget(QLabel("格式")); opt.addWidget(self.fmt)
         opt.addSpacing(12)
         opt.addWidget(QLabel("级别")); opt.addWidget(self.level)
@@ -341,7 +341,7 @@ class PackagePage(BasePage):
         opt.addWidget(self.comp)
         opt.addStretch(1)
         for w in (QLabel("格式"), QLabel("级别")):
-            theme.set_style(w,"color:#a6adc8;")
+            theme.set_style(w,"color:{t_dim};")
         self.layout().addLayout(r1)
         self.layout().addLayout(r2)
         self.layout().addLayout(r3)
@@ -376,19 +376,19 @@ class GeneratePage(BasePage):
         theme.set_style(self.layout_sel,self._input_style())
         self.pfmt = QComboBox(); self.pfmt.addItems(["tar.gz", "tar", "tar.xz", "tar.bz2", "zip"])
         theme.set_style(self.pfmt,self._input_style())
-        self.comp = QCheckBox("压缩"); self.comp.setChecked(True); theme.set_style(self.comp,"color:#cdd6f4;")
-        self.sys_install = QCheckBox("系统安装"); theme.set_style(self.sys_install,"color:#cdd6f4;")
-        self.force = QCheckBox("强制安装"); theme.set_style(self.force,"color:#cdd6f4;")
+        self.comp = QCheckBox("压缩"); self.comp.setChecked(True); theme.set_style(self.comp,"color:{t_text};")
+        self.sys_install = QCheckBox("系统安装"); theme.set_style(self.sys_install,"color:{t_text};")
+        self.force = QCheckBox("强制安装"); theme.set_style(self.force,"color:{t_text};")
         self.sys_dir = QLineEdit("/usr/local/share/icons"); theme.set_style(self.sys_dir,self._input_style())
         self.install_path = QLineEdit(); self.install_path.setPlaceholderText("--install-path（可选）")
         theme.set_style(self.install_path,self._input_style())
         for t, w in [("布局", self.layout_sel), ("载荷格式", self.pfmt)]:
-            lab = QLabel(t); theme.set_style(lab,"color:#a6adc8;")
+            lab = QLabel(t); theme.set_style(lab,"color:{t_dim};")
             opt.addWidget(lab); opt.addWidget(w)
         opt.addWidget(self.comp); opt.addWidget(self.sys_install); opt.addWidget(self.force)
         opt.addStretch(1)
         opt2 = QHBoxLayout()
-        l1 = QLabel("系统目录"); theme.set_style(l1,"color:#a6adc8;")
+        l1 = QLabel("系统目录"); theme.set_style(l1,"color:{t_dim};")
         opt2.addWidget(l1); opt2.addWidget(self.sys_dir)
         opt2.addWidget(self.install_path, 1)
         self.layout().addLayout(r1)
@@ -419,7 +419,7 @@ class InstallPage(BasePage):
         r1, self.src = self._path_row("主题目录/归档", "主题目录或 tar.gz/zip 等归档", is_dir=False)
         # 目标选择
         grp = QGroupBox("安装目标")
-        theme.set_style(grp,"QGroupBox { color:#cdd6f4; border:1px solid #45475a; border-radius:6px; margin-top:8px; padding-top:8px; }")
+        theme.set_style(grp,"QGroupBox { color:{t_text}; border:1px solid {t_border}; border-radius:6px; margin-top:8px; padding-top:8px; }")
         v = QVBoxLayout(grp)
         self.target_local = QPushButton("当前用户 (~/.local/share/icons)")
         self.target_bare = QPushButton("当前用户 (~/.icons)")
@@ -443,10 +443,10 @@ class InstallPage(BasePage):
         opt = QHBoxLayout()
         self.layout_sel = QComboBox(); self.layout_sel.addItems(["local", "bare"])
         theme.set_style(self.layout_sel,self._input_style())
-        self.force = QCheckBox("强制安装(非Linux)"); theme.set_style(self.force,"color:#cdd6f4;")
+        self.force = QCheckBox("强制安装(非Linux)"); theme.set_style(self.force,"color:{t_text};")
         self.sys_dir = QLineEdit("/usr/local/share/icons"); theme.set_style(self.sys_dir,self._input_style())
-        l1 = QLabel("布局"); theme.set_style(l1,"color:#a6adc8;")
-        l2 = QLabel("系统目录"); theme.set_style(l2,"color:#a6adc8;")
+        l1 = QLabel("布局"); theme.set_style(l1,"color:{t_dim};")
+        l2 = QLabel("系统目录"); theme.set_style(l2,"color:{t_dim};")
         opt.addWidget(l1); opt.addWidget(self.layout_sel)
         opt.addWidget(self.force); opt.addSpacing(8)
         opt.addWidget(l2); opt.addWidget(self.sys_dir, 1)
@@ -456,10 +456,10 @@ class InstallPage(BasePage):
         self.layout().addStretch(1)
 
     def _radio_style(self):
-        return ("QPushButton { text-align:left; padding:6px 12px; border:1px solid #45475a; "
-                "border-radius:6px; background:#11111b; color:#cdd6f4; } "
-                "QPushButton:checked { border-color:#cba6f7; color:#cba6f7; background:#1e1e2e; } "
-                "QPushButton:hover { background:#181825; }")
+        return ("QPushButton { text-align:left; padding:6px 12px; border:1px solid {t_border}; "
+                "border-radius:6px; background:{t_base}; color:{t_text}; } "
+                "QPushButton:checked { border-color:{t_accent}; color:{t_accent}; background:{t_window}; } "
+                "QPushButton:hover { background:{t_surface}; }")
 
     def _pick_target(self, key):
         self.target = key
@@ -601,7 +601,7 @@ class MainWindow(QMainWindow):
 
         # 进度 + 日志区
         bottom = QFrame()
-        theme.set_style(bottom,"QFrame { background:#181825; border-top:1px solid #313244; }")
+        theme.set_style(bottom,"QFrame { background:{t_surface}; border-top:1px solid {t_border}; }")
         bv = QVBoxLayout(bottom)
         bv.setContentsMargins(16, 8, 16, 10)
         bv.setSpacing(6)
@@ -612,15 +612,15 @@ class MainWindow(QMainWindow):
         self.progress.setFormat("%p%")
         self.progress.setTextVisible(True)
         self.cur_file = QLabel("")
-        theme.set_style(self.cur_file,"color:#a6adc8; font-size:11px;")
+        theme.set_style(self.cur_file,"color:{t_dim}; font-size:11px;")
         self.cur_file.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.run_btn = QPushButton("▶ 运行")
         self.run_btn.setCursor(Qt.PointingHandCursor)
         theme.set_style(self.run_btn,
-            "QPushButton { background:#cba6f7; color:#11111b; font-weight:bold; "
+            "QPushButton { background:{t_accent}; color:{t_base}; font-weight:bold; "
             "border:none; border-radius:6px; padding:8px 22px; } "
-            "QPushButton:hover { background:#b4befe; } "
-            "QPushButton:disabled { background:#45475a; color:#6c7086; }")
+            "QPushButton:hover { background:{t_accent_hover}; } "
+            "QPushButton:disabled { background:{t_border}; color:{t_faint}; }")
         self.run_btn.clicked.connect(self._run)
         self.cancel_btn = QPushButton("取消")
         self.cancel_btn.setCursor(Qt.PointingHandCursor)
@@ -732,47 +732,107 @@ def run_gui(argv=None):
     基本抓不到，因此这里显式装一个 SIGINT 处理器：把 Ctrl+C 转成“请求关闭窗口”，
     让事件循环正常收尾（走 closeEvent / 清理逻辑），返回码 130。
     """
+    import os
     import signal
     from . import theme
     app = QApplication.instance() or QApplication(list(argv or []))
     app.setApplicationName("xcur-gen GUI")
     # 平台样式：原生平台不动，Win/Mac 兜底浅色
     theme.apply_app_style(app)
+    # 文件对话框：强制优先系统原生（KDE=Breeze / GNOME=Gtk / Win / mac），
+    # 绝不退化成 Qt 自绘的 QFileDialog（那个看着像“手搓”）。
+    try:
+        from PySide6.QtCore import Qt
+        app.setAttribute(Qt.AA_DontUseNativeDialogs, False)
+    except Exception:
+        pass
     w = MainWindow()
     w.show()
 
-    # ---- Ctrl+C -> 关窗退出 ----
+    # ---- Ctrl+C -> 立即退出 ----
+    # 关键点：Qt 事件循环跑在 C++ 里，Python 的 SIGINT 处理器返回后，
+    # 事件循环仍阻塞在 poll/select，不会自己醒来去跑 QTimer.singleShot，
+    # 于是“按了 Ctrl+C 要等下一次事件（点一下/刷新）才退出”。
+    # 正确做法：self-pipe —— 信号处理器里写一个字节唤醒事件循环，
+    # 由 QSocketNotifier 在主线程立即触发真正退出。Windows 无 os.pipe 的 fd，
+    # 退化用 QTimer 轮询。
     _prev = None
     _state = {"closing": False}
+    _wakeup = {"r": None, "w": None, "notifier": None, "timer": None}
 
-    def _request_quit(_signum=None, _frame=None):
-        # 幂等：连按多次 Ctrl+C 只处理一次
+    def _do_quit():
+        """真正退出：设中断标志 + 关窗 + 退出事件循环（幂等）。"""
         if _state["closing"]:
             return
         _state["closing"] = True
-        # 跨线程安全地请求关闭：Qt 事件循环里执行 close()
-        try:
-            from PySide6.QtCore import QTimer
-            QTimer.singleShot(0, w.close)
-        except Exception:
-            try:
-                w.close()
-            except Exception:
-                pass
-
-    try:
-        # 装自己的 SIGINT 处理器（覆盖 Qt/Python 默认行为）
-        _prev = signal.signal(signal.SIGINT, _request_quit)
-    except (ValueError, OSError):
-        # 非主线程等无法装信号处理器的场景：退化为仅靠关窗
-        _prev = None
-
-    # 让“正在跑的任务”也能被 Ctrl+C 取消：设协作式中断标志
-    def _on_about_to_quit():
-        _request_quit()
         try:
             from . import errors as _er
             _er.INTERRUPTED = True
+        except Exception:
+            pass
+        # 关窗（走 closeEvent/清理）；若窗口拒关也强制 quit
+        try:
+            w.close()
+        except Exception:
+            pass
+        try:
+            app.quit()
+        except Exception:
+            pass
+
+    # 自管道：信号处理器只做 async-signal-safe 的 os.write
+    def _sigint_write(_signum=None, _frame=None):
+        fd = _wakeup.get("w")
+        if fd is not None:
+            try:
+                os.write(fd, b"\x01")
+            except Exception:
+                pass
+        # 兜底：某些平台 write 了也可能不被调度，直接尝试退出（幂等安全）
+        _do_quit()
+
+    try:
+        _on_wakeup = None
+
+        def _on_wakeup_read():
+            try:
+                r = _wakeup.get("r")
+                if r is not None:
+                    os.read(r, 1)
+            except Exception:
+                pass
+            _do_quit()
+
+        if os.name == "posix" and hasattr(os, "pipe"):
+            r, wfd = os.pipe()
+            _wakeup["r"], _wakeup["w"] = r, wfd
+            try:
+                os.set_blocking(r, False)
+                os.set_blocking(wfd, False)
+            except Exception:
+                pass
+            from PySide6.QtCore import QSocketNotifier
+            notifier = QSocketNotifier(r, QSocketNotifier.Read)
+            notifier.activated.connect(_on_wakeup_read)
+            _wakeup["notifier"] = notifier  # 持有引用防 GC
+        else:
+            from PySide6.QtCore import QTimer
+            t = QTimer()
+            t.setInterval(100)
+            t.timeout.connect(lambda: None)  # 让 Python 定期运行以处理信号
+            t.start()
+            _wakeup["timer"] = t
+
+        _prev = signal.signal(signal.SIGINT, _sigint_write)
+    except (ValueError, OSError):
+        _prev = None
+
+    # 窗口正常关闭时也要标记，避免把正常关窗误报成 130
+    def _on_about_to_quit():
+        try:
+            from . import errors as _er
+            if _state["closing"]:
+                _er.INTERRUPTED = True
         except Exception:
             pass
 
@@ -786,15 +846,27 @@ def run_gui(argv=None):
         rc = app.exec()
     except KeyboardInterrupt:
         # 兜底：极少数环境仍抛出，安静退出不糊堆栈
-        _request_quit()
+        _do_quit()
         rc = 130
     finally:
-        # 恢复原 SIGINT 处理器，避免影响同进程后续代码
         if _prev is not None:
             try:
                 signal.signal(signal.SIGINT, _prev)
             except (ValueError, OSError):
                 pass
+        # 清理 self-pipe
+        for k in ("notifier", "timer"):
+            try:
+                _wakeup[k] = None
+            except Exception:
+                pass
+        for key in ("r", "w"):
+            fd = _wakeup.get(key)
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except Exception:
+                    pass
     # Ctrl+C 触发的退出统一用 130（符合约定：128+SIGINT）
     return 130 if _state["closing"] else rc
 

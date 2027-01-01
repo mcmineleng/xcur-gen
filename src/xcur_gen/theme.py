@@ -131,6 +131,16 @@ def qss_tokens() -> dict:
     return dict(TOKENS)
 
 
+def _expand_tokens(qss):
+    """把 QSS 里的 ``{t_text}`` 之类占位替换成当前 TOKENS 真实值。"""
+    if not qss:
+        return qss
+    try:
+        return qss.format(**{f"t_{k}": v for k, v in TOKENS.items()})
+    except Exception:
+        return qss
+
+
 def style(qss, widget=None):
     """统一的 setStyleSheet 守卫——控件样式一律走这里，别再直接调 setStyleSheet。
 
@@ -147,6 +157,7 @@ def style(qss, widget=None):
     """
     if is_native_platform():
         return None
+    qss = _expand_tokens(qss)
     if widget is not None:
         try:
             widget.setStyleSheet(qss)
@@ -157,5 +168,103 @@ def style(qss, widget=None):
 
 
 def set_style(widget, qss):
-    """给单个控件铺 QSS，仅兜底平台生效；原生平台是 no-op（保持原生绘制）。"""
+    """给单个控件铺 QSS，仅兜底平台生效；原生平台是 no-op（保持原生绘制）。
+
+    注意：**原生平台绝对不调用 widget.setStyleSheet**，哪怕传空串也不行——
+    只要碰过 setStyleSheet，Qt 就把该控件切到 StyleSheet 绘制路径，
+    Breeze/原生引擎的绘制被绕开，外观就“掉样式 / 像手搓”。
+    """
     style(qss, widget)
+
+
+def maybe_style(widget, qss):
+    """``w.setStyleSheet(theme.style(x) or "")`` 的安全替代。
+
+    旧写法在原生平台会把 ``None`` 变成 ``""`` 从而 **清空控件已有 QSS**，
+    导致样式丢失。这里原生平台直接返回、完全不碰 setStyleSheet；
+    兜底平台才真正施加。返回 widget 方便链式。
+    """
+    if is_native_platform():
+        return widget
+    if not qss:
+        return widget
+    try:
+        widget.setStyleSheet(qss)
+    except Exception:
+        pass
+    return widget
+
+
+def color_text(text=None):
+    """返回一段“仅设文字颜色”的 QSS：原生平台返回 None（不铺），兜底返回浅色文字。"""
+    if is_native_platform():
+        return None
+    return f"color:{TOKENS['text']};"
+
+
+def color_dim(text=None):
+    """次要文字色；原生平台 None。"""
+    if is_native_platform():
+        return None
+    return f"color:{TOKENS['text_dim']};"
+
+
+def native_file_dialog(kind, parent, title, start_dir, filt=""):
+    """弹出**系统原生**文件/目录选择对话框，返回选中路径（取消返回空串）。
+
+    kind: "dir" | "open" | "save"。
+
+    为什么不用 ``QFileDialog.getExistingDirectory`` 等静态方法：
+      * Qt 静态方法在 Linux 上不保证走原生，常退化成 Qt 自绘（看着像“手搓”弹窗）；
+      * **只要 app/控件存在 QSS，Qt 就会强制用自绘对话框**（样式表与原生对话框
+        互斥）。兜底平台（Win/Mac）铺了 app 级 QSS，所以这里弹框前临时摘掉
+        app 级 QSS，弹完再装回，确保原生对话框能真正起来。
+    """
+    from PySide6.QtWidgets import QFileDialog
+    from PySide6.QtCore import Qt
+
+    app = QApplication.instance()
+    # 弹框前：确保“允许原生对话框”属性打开
+    try:
+        app.setAttribute(Qt.AA_DontUseNativeDialogs, False)
+    except Exception:
+        pass
+
+    # 兜底平台铺了 app 级 QSS 会让 Qt 强制自绘对话框 -> 临时摘掉
+    saved_ss = None
+    if app is not None:
+        try:
+            saved_ss = app.styleSheet()
+            if saved_ss:
+                app.setStyleSheet("")
+        except Exception:
+            saved_ss = None
+
+    try:
+        dlg = QFileDialog(parent, title, start_dir)
+        dlg.setWindowTitle(title)
+        # 明确要求原生；不支持时 Qt 自行退化，但绝大多数桌面都支持
+        dlg.setOption(QFileDialog.DontUseNativeDialog, False)
+        if filt:
+            dlg.setNameFilter(filt)
+        if kind == "dir":
+            dlg.setFileMode(QFileDialog.Directory)
+            dlg.setOption(QFileDialog.ShowDirsOnly, True)
+        elif kind == "save":
+            dlg.setAcceptMode(QFileDialog.AcceptSave)
+            dlg.setFileMode(QFileDialog.AnyFile)
+        else:  # open
+            dlg.setAcceptMode(QFileDialog.AcceptOpen)
+            dlg.setFileMode(QFileDialog.ExistingFile)
+
+        if dlg.exec() == QFileDialog.Accepted:
+            files = dlg.selectedFiles()
+            return files[0] if files else ""
+        return ""
+    finally:
+        # 装回 app 级 QSS（兜底平台）
+        if app is not None and saved_ss:
+            try:
+                app.setStyleSheet(saved_ss)
+            except Exception:
+                pass
