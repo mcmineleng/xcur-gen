@@ -58,6 +58,7 @@ class Worker(QObject):
     done = Signal(int)          # 返回码，0=成功，130=中断，其他=失败
     log = Signal(str)
     progress = Signal(int, str)  # 百分比, 当前文件
+    progress_size = Signal(int, int)  # 已完成字节, 总字节
 
     def __init__(self, func, kwargs):
         super().__init__()
@@ -84,6 +85,72 @@ class Worker(QObject):
             _p.eprint = _gui_eprint
         except Exception:
             orig_eprint = None
+        # 关键：core 里 package_theme/install 等会自己 new Progress()，
+        # 进度只走 emit_json(终端)。这里 monkey-patch Progress，把
+        # completed/finish 桥到 worker.progress 信号，GUI 才有进度。
+        # 节流：跨线程信号按 ~60Hz 合并，避免每文件都塞爆主线程事件循环。
+        try:
+            import time as _t
+            from . import progress as _pmod
+            _OrigProgress = _pmod.Progress
+            _throttle_hz = 60.0
+            _min_interval = 1.0 / _throttle_hz
+
+            class _GuiProgress(_OrigProgress):
+                def __init__(self, *a, **k):
+                    super().__init__(*a, **k)
+                    self._last_emit = 0.0
+                    self._done_size = 0
+                    self._total_size = 0
+                    self._pending_pct = 0
+                    self._pending_name = ""
+
+                def _emit_throttled(self, force=False):
+                    now = _t.monotonic()
+                    if force or (now - self._last_emit) >= _min_interval:
+                        self._last_emit = now
+                        _sig.emit(int(self._pending_pct), str(self._pending_name))
+                        _sigsize.emit(int(self._done_size), int(self._total_size))
+
+                def set_total(self, total):
+                    super().set_total(total)
+                    self._total_size = int(getattr(self, "total_bytes", 0) or 0)
+                    self._pending_pct = 0
+                    self._last_emit = 0.0
+                    _sig.emit(0, "")
+                    _sigsize.emit(0, int(self._total_size))
+
+                def completed(self, n, size):
+                    try:
+                        sb = int(getattr(size, "value", size) or 0)
+                    except Exception:
+                        sb = 0
+                    super().completed(n, size)
+                    try:
+                        self._done_size = int(getattr(self, "done_bytes", 0) or 0)
+                        self._total_size = int(getattr(self, "total_bytes", 0) or 0)
+                    except Exception:
+                        self._done_size += sb
+                    self._pending_pct = int(round(self._pct()))
+                    self._pending_name = n
+                    self._emit_throttled()
+
+                def finish(self):
+                    super().finish()
+                    # 收尾强制补发 100%，保证定格
+                    self._pending_pct = 100
+                    self._emit_throttled(force=True)
+
+            # 用一条直连信号做线程安全投递（worker 线程 → 主线程）
+            _sig = self.progress
+            _sigsize = self.progress_size
+            _pmod.Progress = _GuiProgress
+            try:
+                _pmod.emit_json = lambda *a, **k: None  # 终端JSON不进GUI
+            except Exception:
+                pass
+        except Exception:
+            pass
         try:
             rc = self._func(**self._kwargs)
             self.done.emit(int(rc or 0))
@@ -468,6 +535,9 @@ if _FLUENT_OK:
             self.progress = AnimatedProgressBar(self.dlg)
             self.progress.setFixedHeight(8)
             self.progress.setTextVisible(False)
+            # 显示值每帧推进 → 同帧刷新百分比（不走 30ms 轮询，跟渲染帧对齐）
+            self.progress.pctTick.connect(
+                lambda v: self.pct_label.setText(f"{v}%"))
             dv.addWidget(self.progress)
             row = QHBoxLayout()
             row.setSpacing(8)
@@ -516,6 +586,11 @@ if _FLUENT_OK:
             self.progress.setValue(0)
             self.pct_label.setText("0%")
             self.size_label.setText("")
+            try:
+                self.progress._frames = 0
+            except Exception:
+                pass
+            self._t0 = time.monotonic()
             self.cur_file.setText("")
             self.mask.show()
             self.mask.raise_()
@@ -591,6 +666,11 @@ if _FLUENT_OK:
             self.progress.setValue(0)
             self.pct_label.setText("0%")
             self.size_label.setText("")
+            try:
+                self.progress._frames = 0
+            except Exception:
+                pass
+            self._t0 = time.monotonic()
             self.run_btn.setEnabled(False)
             self._show_progress(_PROGRESS_TITLE.get(
                 getattr(page, "objectName", lambda: "")(), "正在处理…"))
@@ -600,6 +680,8 @@ if _FLUENT_OK:
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
             self.worker.progress.connect(self._on_progress)
+            self.worker.progress_size.connect(self._on_progress_size)
+            self.worker.progress_size.connect(self._on_progress_size)
             self.worker.done.connect(self._on_done)
             self.thread.start()
 
@@ -614,24 +696,32 @@ if _FLUENT_OK:
 
         def _on_progress(self, pct, cur):
             v = max(0, min(100, pct))
-            # 只设目标值，AnimatedProgressBar 内部用贝塞尔补间滑过去（不瞬跳）
+            # 只设目标值，AnimatedProgressBar 内部用 vsync+贝塞尔补间滑过去（不瞬跳、不重启）
             self.progress.setValue(v)
             if cur:
                 name = str(cur).replace("\\", "/").split("/")[-1] or str(cur)
                 # 按显示宽度截断（中文算2列），避免长路径撑坏弹窗
                 name = _ellipsize_w(name, 34)
                 self.cur_file.setText(name)
-            # 百分比数字跟着显示值走，不直接蹦到目标
-            self._tick_pct()
+            # 百分比数字跟着显示值走：由进度条的 pctTick 信号驱动（与渲染同帧），
+            # 不再用 30ms QTimer 轮询，也不再引用已移除的 _anim。
+            self._sync_pct()
 
-        def _tick_pct(self):
+        def _on_progress_size(self, done, total):
+            def human(b):
+                if not b or b <= 0:
+                    return ""
+                v = float(b); u = "B"
+                for u in ("B", "KB", "MB", "GB", "TB"):
+                    if v < 1024 or u == "TB":
+                        break
+                    v /= 1024.0
+                return f"{v:.0f} {u}" if u == "B" else f"{v:.1f} {u}"
+            self._on_detail(human(done), human(total))
+
+        def _sync_pct(self):
             try:
-                cur = self.progress.value_now()
-                self.pct_label.setText(f"{int(round(cur))}%")
-                if self.progress._anim.state() == QPropertyAnimation.Running:
-                    QTimer.singleShot(30, self._tick_pct)
-                else:
-                    self.pct_label.setText(f"{self.progress.value()}%")
+                self.pct_label.setText(f"{int(round(self.progress.value_now()))}%")
             except Exception:
                 pass
 
@@ -642,6 +732,13 @@ if _FLUENT_OK:
                 self.size_label.setText(done_h)
 
         def _on_done(self, rc):
+            try:
+                import time as _tt
+                print(f"[gui-perf] 进度帧数={getattr(self.progress,'_frames','?')} "
+                      f"耗时={_tt.monotonic()-getattr(self,'_t0',_tt.monotonic()):.2f}s",
+                      file=__import__('sys').stderr)
+            except Exception:
+                pass
             if rc == 0:
                 self.progress.finish_immediate()
                 self.pct_label.setText("100%")
