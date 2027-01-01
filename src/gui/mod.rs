@@ -1,3 +1,4 @@
+use egui::Pos2;
 //! egui/eframe 图形界面：复刻 Python(qfluentwidgets) 版三栏布局
 //! （打包 / 生成脚本 / 安装 + 底部状态栏 + 模态进度弹窗），
 //! 并把「死动画」升级为每帧驱动的活贝塞尔动画（bezier 模块）。
@@ -231,11 +232,13 @@ impl eframe::App for App {
         egui::TopBottomPanel::bottom("xcurBottomBar").exact_height(BOTTOM_H).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.add_space(10.0);
-                let s = self.sh.lock().unwrap();
-                let txt = if s.running { s.prog.title.clone() } else { self.status.clone() };
+                let (running, txt) = {
+                    let s = self.sh.lock().unwrap();
+                    (s.running, if s.running { s.prog.title.clone() } else { self.status.clone() })
+                };
                 ui.label(RichText::new(txt).size(12.0).color(Color32::from_gray(150)));
                 ui.add_space(ui.available_width() - 150.0);
-                if s.running {
+                if running {
                     if ui.add(egui::Button::new("取消").small()).clicked() { self.cancel(); }
                 } else if ui.add(egui::Button::new(RichText::new("开始").color(Color32::WHITE)).fill(Color32::from_rgb(0x3d, 0xae, 0xe9)).small()).clicked() {
                     self.start(ctx);

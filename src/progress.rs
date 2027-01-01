@@ -7,6 +7,7 @@
 //! * TTY 下双行进度条（BAR_WIDTH=20），非 TTY 降级为逐行打印
 
 use std::io::Write;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -41,23 +42,23 @@ fn c(on: bool, code: &'static str) -> &'static str {
 }
 
 // 颜色判定依赖运行期环境（NO_COLOR / TERM / TTY 等），无法写成 const fn，
-// 颜色常量：运行期一次性求值（NO_COLOR / TERM / TTY），调用点直接写 C_RED / progress::C_RED。
+// 颜色常量：运行期一次性求值（NO_COLOR / TERM / TTY），调用点直接写 *C_RED / *progress::C_RED。
 macro_rules! color_static {
     ($($name:ident => $code:expr),+ $(,)?) => {
         $(#[allow(non_upper_case_globals)]
-        pub static $name: &str = c(color_enabled(), $code);)+
+        pub static $name: LazyLock<&'static str> = LazyLock::new(|| c(color_enabled(), $code));)+
     };
 }
 color_static! {
-    C_RESET => "\x1b[0m",
-    C_BOLD  => "\x1b[1m",
-    C_DIM   => "\x1b[2m",
-    C_GREEN => "\x1b[32m",
-    C_CYAN  => "\x1b[36m",
-    C_YELLOW=> "\x1b[33m",
-    C_BLUE  => "\x1b[34m",
-    C_MAGENTA=>"\x1b[35m",
-    C_RED   => "\x1b[31m",
+    *C_RESET => "\x1b[0m",
+    *C_BOLD  => "\x1b[1m",
+    *C_DIM   => "\x1b[2m",
+    *C_GREEN => "\x1b[32m",
+    *C_CYAN  => "\x1b[36m",
+    *C_YELLOW=> "\x1b[33m",
+    *C_BLUE  => "\x1b[34m",
+    *C_MAGENTA=>"\x1b[35m",
+    *C_RED   => "\x1b[31m",
 }
 
 pub fn set_output_flags(json_mode: bool, force_log: bool) {
@@ -250,21 +251,21 @@ impl Progress {
             let empty = BAR_WIDTH - filled;
             format!(
                 "{}{}{}{}{}{} {:5.1}%{}  {}{}/{}{}",
-                C_GREEN,
+                *C_GREEN,
                 "#".repeat(filled),
-                C_RESET,
-                C_DIM,
+                *C_RESET,
+                *C_DIM,
                 "-".repeat(empty),
-                C_RESET,
+                *C_RESET,
                 pct,
-                C_RESET,
-                C_DIM,
+                *C_RESET,
+                *C_DIM,
                 Self::human(self.done_bytes),
                 Self::human(self.total_bytes),
-                C_RESET
+                *C_RESET
             )
         } else {
-            format!("[{}{}{}] {}{:5.1}%{}", C_DIM, "-".repeat(BAR_WIDTH), C_RESET, C_DIM, 0.0, C_RESET)
+            format!("[{}{}{}] {}{:5.1}%{}", *C_DIM, "-".repeat(BAR_WIDTH), *C_RESET, *C_DIM, 0.0, *C_RESET)
         }
     }
 
@@ -286,16 +287,16 @@ impl Progress {
                 let disp = quote_name(if name.is_empty() { &self.cur_name } else { name });
                 eprint(&format!(
                     "{}{}{}  {}{:3.0}%{}  {}{}/{}{}",
-                    C_MAGENTA,
+                    *C_MAGENTA,
                     disp,
-                    C_RESET,
-                    C_CYAN,
+                    *C_RESET,
+                    *C_CYAN,
                     self.pct(),
-                    C_RESET,
-                    C_DIM,
+                    *C_RESET,
+                    *C_DIM,
                     Self::human(self.done_bytes),
                     Self::human(self.total_bytes),
-                    C_RESET
+                    *C_RESET
                 ));
             }
             return;
@@ -319,7 +320,7 @@ impl Progress {
         let r1 = self.h.saturating_sub(1);
         let r2 = self.h;
         let _ = write!(err, "\x1b[{};0H\r{}\x1b[K", r1, self.bar());
-        let _ = write!(err, "\x1b[{};0H\r{}{}{}\x1b[K", r2, C_YELLOW, disp, C_RESET);
+        let _ = write!(err, "\x1b[{};0H\r{}{}{}\x1b[K", r2, *C_YELLOW, disp, *C_RESET);
         let _ = write!(err, "\x1b[{};0H", r1);
         let _ = err.flush();
     }

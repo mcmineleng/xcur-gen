@@ -152,8 +152,8 @@ impl DialogAnim {
         painter.add(egui::Shape::line(pts, Stroke::new(2.5, Color32::from_rgba_unmultiplied(0x3d, 0xae, 0xe9, (230.0 * a * (if pct < 100.0 { 1.0 } else { 0.0 })) as u8))));
 
         // 内容区（子 Ui）
-        let mut ui = egui::Ui::new(ctx.clone(), layer.id, egui::UiBuilder::new().id_salt("xcurProgressDialog").max_rect(dlg.shrink2(Vec2::new(24.0, 20.0))));
-        ui.set_opacity(a);
+        let mut ui = egui::Ui::new(ctx.clone(), egui::LayerId::new(egui::Order::Foreground, egui::Id::new("xcurProgressDialogLayer")), egui::UiBuilder::new().id_salt("xcurProgressDialog").max_rect(dlg.shrink2(Vec2::new(24.0, 20.0))));
+        ui.set_opacity(a as f32);
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.add_space(26.0);
