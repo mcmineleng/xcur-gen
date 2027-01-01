@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xcur-gen"
+version = "1.0.0"
+description = "Generate self-contained Xcursor theme installers, install themes, and convert Windows cursors — with an optional PySide6 GUI."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "xcur-gen contributors" }]
+keywords = ["xcursor", "cursor", "theme", "x11", "linux", "installer", "wincur", "pyside6", "gui"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Unix",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Desktop Environment",
+    "Topic :: Utilities",
+]
+
+# 核心零强制依赖：CLI/生成/安装/打包全部只用标准库
+dependencies = []
+
+[project.optional-dependencies]
+# GUI：pip install "xcur-gen[gui]"
+gui = ["PySide6>=6.5"]
+# Windows 光标转换：pip install "xcur-gen[wincur]"
+wincur = ["win2xcur>=0.2"]
+# 全部可选能力
+all = ["PySide6>=6.5", "win2xcur>=0.2"]
+# 开发/测试
+dev = ["pytest>=7", "build>=1.0", "twine>=4.0"]
+
+[project.urls]
+Homepage = "https://github.com/example/xcur-gen"
+Repository = "https://github.com/example/xcur-gen"
+Issues = "https://github.com/example/xcur-gen/issues"
+Changelog = "https://github.com/example/xcur-gen/blob/main/CHANGELOG.md"
+
+# 两个控制台脚本：CLI 用连字符名，GUI 单独入口
+[project.scripts]
+xcur-gen = "xcur_gen.cli:main"
+xcur-gen-gui = "xcur_gen.gui:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+xcur_gen = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
