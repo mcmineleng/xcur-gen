@@ -5,7 +5,8 @@
 python_install / package_theme），不启动子进程。
 
 依赖：pip install "xcur-gen[gui]"（会带 PySide6-Fluent-Widgets）。
-若运行环境没装 qfluentwidgets，run_gui() 会给出明确安装提示而非崩溃。
+若运行环境没装 qfluentwidgets，run_gui() 直接把安装提示打到 stderr 并返回
+非零退出码（不弹 GUI 框——缺依赖是环境问题，不该伪装成 GUI 正常运行）。
 """
 
 from __future__ import annotations
@@ -493,19 +494,16 @@ if _FLUENT_OK:
 def run_gui(argv=None):
     """拉起 GUI。返回进程退出码（0 正常，130 Ctrl+C/中断）。"""
     if not _FLUENT_OK:
-        msg = (
-            "GUI 需要 QFluentWidgets，但当前环境没装或导入失败。\n\n"
-            f"导入错误：{_FLUENT_ERR}\n\n"
-            "安装： pip install \"xcur-gen[gui]\"\\n"
-            "  或： pip install PySide6-Fluent-Widgets\\n"
+        # 缺依赖 = 运行环境问题，直接走 stderr + 非零退出（跟 CLI 一致）。
+        # 绝不弹 GUI 框：弹窗会把“环境没装依赖”伪装成 GUI 正常运行，
+        # 而且那个框不在主事件循环里，Ctrl+C 关不掉。
+        print(
+            "xcur-gen: GUI 需要 QFluentWidgets，但当前环境没装或导入失败。\n"
+            f"  导入错误：{_FLUENT_ERR}\n"
+            "  安装： pip install \"xcur-gen[gui]\"\n"
+            "    或： pip install PySide6-Fluent-Widgets",
+            file=sys.stderr,
         )
-        # 有 Qt 就弹框，没有就打到 stderr
-        try:
-            from PySide6.QtWidgets import QApplication, QMessageBox
-            app = QApplication.instance() or QApplication(list(argv or []))
-            QMessageBox.critical(None, "xcur-gen GUI 缺少依赖", msg)
-        except Exception:
-            print(msg, file=sys.stderr)
         return 2
 
     import signal
