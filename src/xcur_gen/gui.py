@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """xcur-gen PySide6 GUI."""
 from __future__ import annotations
+
+from . import theme  # noqa: F401  统一样式守卫
 # xcur_gen/gui.py — xcur-gen 的 PySide6 图形界面（pip install xcur-gen[gui] 后
 # 通过命令 `xcur-gen --gui` 启动）。直接调用包内函数，不起 --json 子进程。
 #
@@ -211,7 +213,7 @@ class SideButton(QPushButton):
         from . import theme
         if theme.is_native_platform():
             # 跟随系统：不硬编码颜色，交给系统 QSS / 调色板
-            self.setStyleSheet(
+            theme.set_style(self,
                 "QPushButton { text-align:left; padding:0 16px; border:none; "
                 "border-radius:8px; font-size:14px; background:transparent; }"
                 "QPushButton:hover { background:palette(mid); }"
@@ -220,7 +222,7 @@ class SideButton(QPushButton):
             )
         else:
             t = theme.TOKENS
-            self.setStyleSheet(f"""
+            theme.set_style(self,f"""
                 QPushButton {{ text-align:left; padding:0 16px; border:none;
                     border-radius:8px; color:{t['text']}; font-size:14px;
                     background:transparent; }}
@@ -242,13 +244,13 @@ class BasePage(QWidget):
         native = theme.is_native_platform()
         t = theme.TOKENS
         h = QLabel(title)
-        h.setStyleSheet(
+        theme.set_style(h,
             "font-size: 20px; font-weight: bold;"
             + ("" if native else f" color:{t['accent']};")
         )
         d = QLabel(desc)
         d.setWordWrap(True)
-        d.setStyleSheet(
+        theme.set_style(d,
             "font-size: 12px;"
             + ("" if native else f" color:{t['text_dim']};")
         )
@@ -263,17 +265,17 @@ class BasePage(QWidget):
         lab = QLabel(label)
         lab.setFixedWidth(96)
         if not theme.is_native_platform():
-            lab.setStyleSheet(f"color:{theme.TOKENS['text']};")
+            theme.set_style(lab,f"color:{theme.TOKENS['text']};")
         ed = QLineEdit()
         ed.setPlaceholderText(placeholder)
-        ed.setStyleSheet(self._input_style())
+        theme.set_style(ed,self._input_style())
         row.addWidget(lab)
         row.addWidget(ed, 1)
         btn = None
         if browse:
             btn = QPushButton("浏览")
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setStyleSheet(self._btn_style())
+            theme.set_style(btn,self._btn_style())
             if is_dir:
                 btn.clicked.connect(lambda: self._pick_dir(ed))
             else:
@@ -325,13 +327,13 @@ class PackagePage(BasePage):
         # 选项行
         opt = QHBoxLayout()
         self.fmt = QComboBox(); self.fmt.addItems(["tar.gz", "tar", "tar.xz", "tar.bz2", "zip"])
-        self.fmt.setStyleSheet(self._input_style())
+        theme.set_style(self.fmt,self._input_style())
         self.level = QSpinBox(); self.level.setRange(-1, 9); self.level.setValue(-1)
         self.level.setSpecialValueText("默认")
         self.level.setToolTip("压缩级别 0-9，-1=默认")
-        self.level.setStyleSheet(self._input_style())
+        theme.set_style(self.level,self._input_style())
         self.comp = QCheckBox("压缩"); self.comp.setChecked(True)
-        self.comp.setStyleSheet("color:#cdd6f4;")
+        theme.set_style(self.comp,"color:#cdd6f4;")
         opt.addWidget(QLabel("格式")); opt.addWidget(self.fmt)
         opt.addSpacing(12)
         opt.addWidget(QLabel("级别")); opt.addWidget(self.level)
@@ -339,7 +341,7 @@ class PackagePage(BasePage):
         opt.addWidget(self.comp)
         opt.addStretch(1)
         for w in (QLabel("格式"), QLabel("级别")):
-            w.setStyleSheet("color:#a6adc8;")
+            theme.set_style(w,"color:#a6adc8;")
         self.layout().addLayout(r1)
         self.layout().addLayout(r2)
         self.layout().addLayout(r3)
@@ -364,29 +366,29 @@ class GeneratePage(BasePage):
         r2, self.out = self._path_row("输出脚本", "如 ./installer.sh", browse=False)
         rb = QHBoxLayout()
         self.out_btn = QPushButton("保存为")
-        self.out_btn.setStyleSheet(self._btn_style()); self.out_btn.setCursor(Qt.PointingHandCursor)
+        theme.set_style(self.out_btn,self._btn_style()); self.out_btn.setCursor(Qt.PointingHandCursor)
         self.out_btn.clicked.connect(lambda: self._pick_save(self.out, "Shell 脚本 (*.sh);;所有文件 (*)"))
         rb.addWidget(QLabel("")); rb.addWidget(self.out, 1); rb.addWidget(self.out_btn)
         r3, self.out_arch = self._path_row("抠出归档", "可选：--out-archive，把内嵌归档另存一份", browse=False)
         # 选项
         opt = QHBoxLayout()
         self.layout_sel = QComboBox(); self.layout_sel.addItems(["local", "bare"])
-        self.layout_sel.setStyleSheet(self._input_style())
+        theme.set_style(self.layout_sel,self._input_style())
         self.pfmt = QComboBox(); self.pfmt.addItems(["tar.gz", "tar", "tar.xz", "tar.bz2", "zip"])
-        self.pfmt.setStyleSheet(self._input_style())
-        self.comp = QCheckBox("压缩"); self.comp.setChecked(True); self.comp.setStyleSheet("color:#cdd6f4;")
-        self.sys_install = QCheckBox("系统安装"); self.sys_install.setStyleSheet("color:#cdd6f4;")
-        self.force = QCheckBox("强制安装"); self.force.setStyleSheet("color:#cdd6f4;")
-        self.sys_dir = QLineEdit("/usr/local/share/icons"); self.sys_dir.setStyleSheet(self._input_style())
+        theme.set_style(self.pfmt,self._input_style())
+        self.comp = QCheckBox("压缩"); self.comp.setChecked(True); theme.set_style(self.comp,"color:#cdd6f4;")
+        self.sys_install = QCheckBox("系统安装"); theme.set_style(self.sys_install,"color:#cdd6f4;")
+        self.force = QCheckBox("强制安装"); theme.set_style(self.force,"color:#cdd6f4;")
+        self.sys_dir = QLineEdit("/usr/local/share/icons"); theme.set_style(self.sys_dir,self._input_style())
         self.install_path = QLineEdit(); self.install_path.setPlaceholderText("--install-path（可选）")
-        self.install_path.setStyleSheet(self._input_style())
+        theme.set_style(self.install_path,self._input_style())
         for t, w in [("布局", self.layout_sel), ("载荷格式", self.pfmt)]:
-            lab = QLabel(t); lab.setStyleSheet("color:#a6adc8;")
+            lab = QLabel(t); theme.set_style(lab,"color:#a6adc8;")
             opt.addWidget(lab); opt.addWidget(w)
         opt.addWidget(self.comp); opt.addWidget(self.sys_install); opt.addWidget(self.force)
         opt.addStretch(1)
         opt2 = QHBoxLayout()
-        l1 = QLabel("系统目录"); l1.setStyleSheet("color:#a6adc8;")
+        l1 = QLabel("系统目录"); theme.set_style(l1,"color:#a6adc8;")
         opt2.addWidget(l1); opt2.addWidget(self.sys_dir)
         opt2.addWidget(self.install_path, 1)
         self.layout().addLayout(r1)
@@ -417,7 +419,7 @@ class InstallPage(BasePage):
         r1, self.src = self._path_row("主题目录/归档", "主题目录或 tar.gz/zip 等归档", is_dir=False)
         # 目标选择
         grp = QGroupBox("安装目标")
-        grp.setStyleSheet("QGroupBox { color:#cdd6f4; border:1px solid #45475a; border-radius:6px; margin-top:8px; padding-top:8px; }")
+        theme.set_style(grp,"QGroupBox { color:#cdd6f4; border:1px solid #45475a; border-radius:6px; margin-top:8px; padding-top:8px; }")
         v = QVBoxLayout(grp)
         self.target_local = QPushButton("当前用户 (~/.local/share/icons)")
         self.target_bare = QPushButton("当前用户 (~/.icons)")
@@ -425,13 +427,13 @@ class InstallPage(BasePage):
         self.target_custom = QPushButton("自定义父目录")
         self.target = 'local'
         self.custom_path = QLineEdit(); self.custom_path.setPlaceholderText("自定义父目录 DIR（DEST=DIR/<主题>）")
-        self.custom_path.setStyleSheet(self._input_style()); self.custom_path.setEnabled(False)
-        self.custom_btn = QPushButton("浏览"); self.custom_btn.setStyleSheet(self._btn_style())
+        theme.set_style(self.custom_path,self._input_style()); self.custom_path.setEnabled(False)
+        self.custom_btn = QPushButton("浏览"); theme.set_style(self.custom_btn,self._btn_style())
         self.custom_btn.clicked.connect(lambda: self._pick_dir(self.custom_path)); self.custom_btn.setEnabled(False)
         for b, key in [(self.target_local, 'local'), (self.target_bare, 'bare'),
                        (self.target_system, 'system'), (self.target_custom, 'custom')]:
             b.setCheckable(True); b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet(self._radio_style())
+            theme.set_style(b,self._radio_style())
             b.clicked.connect(lambda _=False, k=key: self._pick_target(k))
             v.addWidget(b)
         row = QHBoxLayout(); row.addWidget(self.custom_path, 1); row.addWidget(self.custom_btn)
@@ -440,11 +442,11 @@ class InstallPage(BasePage):
         # 选项
         opt = QHBoxLayout()
         self.layout_sel = QComboBox(); self.layout_sel.addItems(["local", "bare"])
-        self.layout_sel.setStyleSheet(self._input_style())
-        self.force = QCheckBox("强制安装(非Linux)"); self.force.setStyleSheet("color:#cdd6f4;")
-        self.sys_dir = QLineEdit("/usr/local/share/icons"); self.sys_dir.setStyleSheet(self._input_style())
-        l1 = QLabel("布局"); l1.setStyleSheet("color:#a6adc8;")
-        l2 = QLabel("系统目录"); l2.setStyleSheet("color:#a6adc8;")
+        theme.set_style(self.layout_sel,self._input_style())
+        self.force = QCheckBox("强制安装(非Linux)"); theme.set_style(self.force,"color:#cdd6f4;")
+        self.sys_dir = QLineEdit("/usr/local/share/icons"); theme.set_style(self.sys_dir,self._input_style())
+        l1 = QLabel("布局"); theme.set_style(l1,"color:#a6adc8;")
+        l2 = QLabel("系统目录"); theme.set_style(l2,"color:#a6adc8;")
         opt.addWidget(l1); opt.addWidget(self.layout_sel)
         opt.addWidget(self.force); opt.addSpacing(8)
         opt.addWidget(l2); opt.addWidget(self.sys_dir, 1)
@@ -502,14 +504,14 @@ class MainWindow(QMainWindow):
         if theme.is_native_platform():
             # Linux/其他：跟随系统 Qt 主题，不铺全局深色 QSS。
             # 只设一个中性字体族，避免硬编码背景色破坏原生观感。
-            self.setStyleSheet(
+            theme.set_style(self,
                 'QMainWindow, QWidget { font-family:"WenQuanYi Micro Hei",'
                 '"Microsoft YaHei","PingFang SC",sans-serif; }'
             )
             return
         # Windows / macOS：Fusion + Breeze 浅色（token 驱动）
         t = theme.TOKENS
-        self.setStyleSheet(f"""
+        theme.set_style(self,f"""
             QMainWindow, QWidget {{ background:{t['window']}; color:{t['text']};
                 font-family:"Microsoft YaHei","PingFang SC","WenQuanYi Micro Hei",sans-serif; }}
             QTextEdit {{ background:{t['mono_bg']}; color:{t['mono_fg']};
@@ -540,12 +542,12 @@ class MainWindow(QMainWindow):
         side.setFixedWidth(180)
         if native:
             # 跟随系统：侧栏用调色板 window 底色 + 细边框，不硬编码深色
-            side.setStyleSheet(
+            theme.set_style(side,
                 "QFrame { background:palette(window); "
                 "border-right:1px solid palette(mid); }"
             )
         else:
-            side.setStyleSheet(
+            theme.set_style(side,
                 f"QFrame {{ background:{t['surface']}; "
                 f"border-right:1px solid {t['border']}; }}"
             )
@@ -553,13 +555,13 @@ class MainWindow(QMainWindow):
         sv.setContentsMargins(10, 16, 10, 16)
         sv.setSpacing(8)
         logo = QLabel("xcur-gen")
-        logo.setStyleSheet(
+        theme.set_style(logo,
             "font-size:16px; font-weight:bold; padding:0 8px;"
             + ("" if native else f"color:{t['accent']};")
         )
         sv.addWidget(logo)
         sub = QLabel("光标主题工具")
-        sub.setStyleSheet(
+        theme.set_style(sub,
             "font-size:11px; padding:0 8px;"
             + (f"color:{t['text_dim']};" if not native else "")
         )
@@ -575,7 +577,7 @@ class MainWindow(QMainWindow):
         sv.addStretch(1)
         # 关于
         about = QLabel("PySide6 · 直接调函数\n无额外子进程")
-        about.setStyleSheet(
+        theme.set_style(about,
             "font-size:10px; padding:0 8px;"
             + (f"color:{t['text_faint']};" if not native else "")
         )
@@ -599,7 +601,7 @@ class MainWindow(QMainWindow):
 
         # 进度 + 日志区
         bottom = QFrame()
-        bottom.setStyleSheet("QFrame { background:#181825; border-top:1px solid #313244; }")
+        theme.set_style(bottom,"QFrame { background:#181825; border-top:1px solid #313244; }")
         bv = QVBoxLayout(bottom)
         bv.setContentsMargins(16, 8, 16, 10)
         bv.setSpacing(6)
@@ -610,11 +612,11 @@ class MainWindow(QMainWindow):
         self.progress.setFormat("%p%")
         self.progress.setTextVisible(True)
         self.cur_file = QLabel("")
-        self.cur_file.setStyleSheet("color:#a6adc8; font-size:11px;")
+        theme.set_style(self.cur_file,"color:#a6adc8; font-size:11px;")
         self.cur_file.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.run_btn = QPushButton("▶ 运行")
         self.run_btn.setCursor(Qt.PointingHandCursor)
-        self.run_btn.setStyleSheet(
+        theme.set_style(self.run_btn,
             "QPushButton { background:#cba6f7; color:#11111b; font-weight:bold; "
             "border:none; border-radius:6px; padding:8px 22px; } "
             "QPushButton:hover { background:#b4befe; } "
@@ -622,7 +624,7 @@ class MainWindow(QMainWindow):
         self.run_btn.clicked.connect(self._run)
         self.cancel_btn = QPushButton("取消")
         self.cancel_btn.setCursor(Qt.PointingHandCursor)
-        self.cancel_btn.setStyleSheet(self.pages['package']._btn_style())
+        theme.set_style(self.cancel_btn,self.pages['package']._btn_style())
         self.cancel_btn.clicked.connect(self._cancel)
         self.cancel_btn.setEnabled(False)
         ctrl.addWidget(self.progress, 2)

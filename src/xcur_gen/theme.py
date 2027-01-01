@@ -129,3 +129,33 @@ def apply_app_style(app: QApplication) -> None:
 def qss_tokens() -> dict:
     """供控件内联样式取色的 token 字典（浅色）。"""
     return dict(TOKENS)
+
+
+def style(qss, widget=None):
+    """统一的 setStyleSheet 守卫——控件样式一律走这里，别再直接调 setStyleSheet。
+
+    原生平台（Linux/Breeze 等）：**永远不铺 QSS**，直接返回 None。
+      只要控件被 setStyleSheet 过，Qt 就切到 StyleSheet 绘制路径，
+      原生引擎（Breeze）的绘制被整个绕开，界面就“不像系统、像手搓”。
+      所以原生平台必须一行 QSS 都不施加，让 Breeze 全权绘制。
+    兜底平台（Win/Mac）：把 qss 真正施加到 widget（或返回给调用方自行 set）。
+
+    用法：
+        theme.style(w, "QPushButton{...}")   # 传 widget：帮你在非原生平台 set
+        或
+        w.setStyleSheet(theme.style("...") or "")
+    """
+    if is_native_platform():
+        return None
+    if widget is not None:
+        try:
+            widget.setStyleSheet(qss)
+        except Exception:
+            pass
+        return None
+    return qss
+
+
+def set_style(widget, qss):
+    """给单个控件铺 QSS，仅兜底平台生效；原生平台是 no-op（保持原生绘制）。"""
+    style(qss, widget)
