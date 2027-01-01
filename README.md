@@ -13,7 +13,7 @@ pip install "xcur-gen[wincur]" # 附带 win2xcur（Windows .cur/.ani 转换）
 安装后可用命令：
 
 * `xcur-gen` — 命令行
-* `xcur-gen-gui` — 图形界面（需 `[gui]`）
+* `xcur-gen --gui` — 图形界面（需 `[gui]`）
 * `python -m xcur_gen` — 等价 `xcur-gen`
 
 ## 命令行用法
@@ -49,7 +49,7 @@ python_install("Demo", "local", None, False, "/usr/local/share/icons", ["xcur-ge
 ## 图形界面
 
 ```bash
-xcur-gen-gui
+xcur-gen --gui
 ```
 
 侧边三栏：打包 / 生成脚本 / 安装。GUI 直接调用包内函数，不启动子进程。

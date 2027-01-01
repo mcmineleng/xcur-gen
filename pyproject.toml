@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "1.0.0"
 description = "Generate self-contained Xcursor theme installers, install themes, and convert Windows cursors — with an optional PySide6 GUI."
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "xcur-gen contributors" }]
 keywords = ["xcursor", "cursor", "theme", "x11", "linux", "installer", "wincur", "pyside6", "gui"]
 classifiers = [
@@ -16,7 +17,6 @@ classifiers = [
     "Environment :: Console",
     "Intended Audience :: End Users/Desktop",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Operating System :: Unix",
     "Programming Language :: Python :: 3",
@@ -48,10 +48,9 @@ Repository = "https://github.com/example/xcur-gen"
 Issues = "https://github.com/example/xcur-gen/issues"
 Changelog = "https://github.com/example/xcur-gen/blob/main/CHANGELOG.md"
 
-# 两个控制台脚本：CLI 用连字符名，GUI 单独入口
+# 单一入口：GUI 通过 `xcur-gen --gui` 前台拉起
 [project.scripts]
 xcur-gen = "xcur_gen.cli:main"
-xcur-gen-gui = "xcur_gen.gui:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

@@ -9,7 +9,7 @@ functionality (e.g. the GUI) without spawning ``--json`` subprocesses::
 Command line:
 
 * ``xcur-gen``       — see :func:`xcur_gen.cli.main`
-* ``xcur-gen-gui``   — PySide6 GUI (optional ``gui`` extra)
+* ``xcur-gen --gui``  — PySide6 GUI (optional ``gui`` extra)
 * ``python -m xcur_gen`` — same as ``xcur-gen``
 """
 

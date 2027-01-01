@@ -53,7 +53,7 @@ USAGE = """\
   Win光标转 : xcur-gen --wincur <zip/tar/目录> [--name 主题名] \\
                         (--install-mode | --install-path DIR | --system-install | -o 脚本 | --package)
   打主题包  : xcur-gen <主题目录> --package [-o 输出.tar.gz]
-  图形界面  : xcur-gen-gui   (需 pip install xcur-gen[gui])
+  图形界面  : xcur-gen --gui (需 pip install xcur-gen[gui])
   @元名     : 输入支持 @fd:N @stdin @http(s):// ; 单文件输出支持 @stdout @stderr @fd:N"""
 
 
@@ -183,6 +183,11 @@ def run(argv=None):
 
 
 def main():
+    # --gui：同进程前台拉起 GUI（不起任何子进程），关窗后才返回
+    argv = sys.argv[1:]
+    if "--gui" in argv:
+        from .gui import run_gui
+        return run_gui([a for a in argv if a != "--gui"])
     install_signal_handlers()
     try:
         rc = run()

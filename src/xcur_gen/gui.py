@@ -2,7 +2,7 @@
 """xcur-gen PySide6 GUI."""
 from __future__ import annotations
 # xcur_gen/gui.py — xcur-gen 的 PySide6 图形界面（pip install xcur-gen[gui] 后
-# 通过命令 `xcur-gen-gui` 启动）。直接调用包内函数，不起 --json 子进程。
+# 通过命令 `xcur-gen --gui` 启动）。直接调用包内函数，不起 --json 子进程。
 #
 # 设计要点（按需求）：
 #   * 用 PySide6
@@ -652,13 +652,21 @@ class MainWindow(QMainWindow):
             self.worker = None
 
 
-def main():
-    """``xcur-gen-gui`` 控制台脚本入口。"""
-    app = QApplication(sys.argv)
+def run_gui(argv=None):
+    """前台运行 GUI，阻塞直到窗口关闭，返回退出码。
+
+    由 ``xcur-gen --gui`` 同进程调用，不另起子进程。
+    """
+    app = QApplication.instance() or QApplication(list(argv or []))
     app.setApplicationName("xcur-gen GUI")
     w = MainWindow()
     w.show()
-    sys.exit(app.exec())
+    return app.exec()
+
+
+def main():
+    """兼容旧入口；现在统一走 ``xcur-gen --gui``。"""
+    raise SystemExit(run_gui(sys.argv[1:]))
 
 
 if __name__ == "__main__":
