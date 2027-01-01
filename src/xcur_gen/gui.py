@@ -36,6 +36,7 @@ try:
         LineEdit,
         BodyLabel,
         CaptionLabel,
+        ProgressBar,
         SubtitleLabel,
         TextEdit,
         InfoBar,
@@ -378,18 +379,23 @@ if _FLUENT_OK:
             bv.setContentsMargins(24, 4, 24, 10)
             bv.setSpacing(6)
             ctrl = QHBoxLayout()
-            self.progress = QProgressBar(bottom)
+            ctrl.setSpacing(12)
+            # Fluent 圆角细条进度条（带流光动画），替代方角 QProgressBar
+            self.progress = ProgressBar(bottom)
             self.progress.setValue(0)
-            self.progress.setFormat("%p%")
-            self.progress.setTextVisible(True)
+            self.progress.setFixedHeight(8)      # Fluent 细条观感
+            # 百分比不在条体上，交给右侧独立小字标签
+            self.pct_label = CaptionLabel("0%", bottom)
             self.cur_file = BodyLabel("", bottom)
             self.run_btn = PrimaryPushButton("运行", bottom)
             self.run_btn.clicked.connect(self._on_run)
             self.cancel_btn = PushButton("取消", bottom)
             self.cancel_btn.clicked.connect(self._on_cancel)
             self.cancel_btn.setEnabled(False)
-            ctrl.addWidget(self.progress, 3)
-            ctrl.addWidget(self.cur_file, 2)
+            ctrl.addWidget(self.progress, 5)
+            ctrl.addWidget(self.pct_label, 0)
+            ctrl.addWidget(self.cur_file, 3)
+            ctrl.addSpacing(8)
             ctrl.addWidget(self.run_btn)
             ctrl.addWidget(self.cancel_btn)
             bv.addLayout(ctrl)
@@ -447,6 +453,7 @@ if _FLUENT_OK:
                 return
             self.log_view.clear()
             self.progress.setValue(0)
+            self.pct_label.setText("0%")
             self.run_btn.setEnabled(False)
             self.cancel_btn.setEnabled(True)
             self.thread = QThread(self)
@@ -467,7 +474,9 @@ if _FLUENT_OK:
             self.log_view.append(s)
 
         def _on_progress(self, pct, cur):
-            self.progress.setValue(max(0, min(100, pct)))
+            v = max(0, min(100, pct))
+            self.progress.setValue(v)
+            self.pct_label.setText(f"{v}%")
             if cur:
                 self.cur_file.setText(cur)
 
