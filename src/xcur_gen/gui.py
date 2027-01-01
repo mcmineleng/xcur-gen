@@ -726,7 +726,13 @@ def run_gui(argv=None):
 
     样式策略：Linux/其他平台跟随系统 Qt 主题（不干预）；
     Windows/macOS 用 Fusion + Breeze 浅色兜底。见 theme.py。
+
+    Ctrl+C 行为：终端里按 Ctrl+C 会**退出程序（等同关窗）**，且不打印堆栈。
+    Qt 的 ``app.exec()`` 会接管 SIGINT，Python 的 try/except KeyboardInterrupt
+    基本抓不到，因此这里显式装一个 SIGINT 处理器：把 Ctrl+C 转成“请求关闭窗口”，
+    让事件循环正常收尾（走 closeEvent / 清理逻辑），返回码 130。
     """
+    import signal
     from . import theme
     app = QApplication.instance() or QApplication(list(argv or []))
     app.setApplicationName("xcur-gen GUI")
@@ -734,15 +740,63 @@ def run_gui(argv=None):
     theme.apply_app_style(app)
     w = MainWindow()
     w.show()
-    try:
-        return app.exec()
-    except KeyboardInterrupt:
-        # 终端 Ctrl+C：当作正常退出，不把堆栈打到用户脸上
+
+    # ---- Ctrl+C -> 关窗退出 ----
+    _prev = None
+    _state = {"closing": False}
+
+    def _request_quit(_signum=None, _frame=None):
+        # 幂等：连按多次 Ctrl+C 只处理一次
+        if _state["closing"]:
+            return
+        _state["closing"] = True
+        # 跨线程安全地请求关闭：Qt 事件循环里执行 close()
         try:
-            w.close()
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, w.close)
+        except Exception:
+            try:
+                w.close()
+            except Exception:
+                pass
+
+    try:
+        # 装自己的 SIGINT 处理器（覆盖 Qt/Python 默认行为）
+        _prev = signal.signal(signal.SIGINT, _request_quit)
+    except (ValueError, OSError):
+        # 非主线程等无法装信号处理器的场景：退化为仅靠关窗
+        _prev = None
+
+    # 让“正在跑的任务”也能被 Ctrl+C 取消：设协作式中断标志
+    def _on_about_to_quit():
+        _request_quit()
+        try:
+            from . import errors as _er
+            _er.INTERRUPTED = True
         except Exception:
             pass
-        return 130
+
+    try:
+        app.aboutToQuit.connect(_on_about_to_quit)
+    except Exception:
+        pass
+
+    rc = 0
+    try:
+        rc = app.exec()
+    except KeyboardInterrupt:
+        # 兜底：极少数环境仍抛出，安静退出不糊堆栈
+        _request_quit()
+        rc = 130
+    finally:
+        # 恢复原 SIGINT 处理器，避免影响同进程后续代码
+        if _prev is not None:
+            try:
+                signal.signal(signal.SIGINT, _prev)
+            except (ValueError, OSError):
+                pass
+    # Ctrl+C 触发的退出统一用 130（符合约定：128+SIGINT）
+    return 130 if _state["closing"] else rc
 
 
 def main():
