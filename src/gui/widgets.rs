@@ -2,7 +2,7 @@
 //! 环形指示、流式光带。全部由 egui 每帧绘制，无定时器“跳帧”动画。
 
 use eframe::egui::{self, Color32, Pos2, Rect, Rounding, Stroke, Vec2};
-use super::bezier::{self, BEZIER_BACK, BEZIER_EASE, BEZIER_OUT, Cubic, Follow, SplineTrack, Tween, Vec2 as BV};
+use super::bezier::{self, BEZIER_BACK, BEZIER_OUT, Cubic, Follow, SplineTrack, Tween, Vec2 as BV};
 
 const ACCENT: Color32 = Color32::from_rgb(0x3d, 0xae, 0xe9);
 const ACCENT_HOVER: Color32 = Color32::from_rgb(0x2f, 0x9b, 0xd4);
@@ -142,18 +142,18 @@ impl DialogAnim {
         let center = Pos2::new(scr.center().x, scr.center().y + dy);
         let dlg = Rect::from_center_size(center, size_pt);
         painter.rect_filled(dlg, Rounding::same(14.0), Color32::from_rgba_premultiplied(PANEL.r(), PANEL.g(), PANEL.b(), (245.0 * a) as u8));
-        painter.rect_stroke(dlg, Rounding::same(14.0), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, (26.0 * a) as u8)), egui::StrokeKind::Inside);
+        painter.rect_stroke(dlg, Rounding::same(14.0), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, (26.0 * a) as u8)));
         // 顶部环指示
         let ring_c = Pos2::new(dlg.left() + 30.0, dlg.top() + 28.0);
         painter.circle_stroke(ring_c, 9.0, Stroke::new(2.5, Color32::from_rgba_unmultiplied(0x3a, 0x3c, 0x3e, (255.0 * a) as u8)));
         let sweep = (self.orbit * std::f64::consts::TAU) as f32;
         let mut pts = Vec::new();
         for k in 0..=24 { let t = k as f32 / 24.0; let ang = sweep * t; let rr = 9.0; pts.push(Pos2::new(ring_c.x + ang.sin() * rr, ring_c.y - ang.cos() * rr)); }
-        painter.add(egui::Shape::line(pts, Stroke::new(2.5, Color32::from_rgba_unmultiplied(0x3d, 0xae, 0xe9, (230.0 * a * (pct < 100.0) as f64) as u8))));
+        painter.add(egui::Shape::line(pts, Stroke::new(2.5, Color32::from_rgba_unmultiplied(0x3d, 0xae, 0xe9, (230.0 * a * (if pct < 100.0 { 1.0 } else { 0.0 })) as u8))));
 
         // 内容区（子 Ui）
-        let mut ui = egui::Ui::new(ctx.clone(), layer.id, egui::Id::new("xcurProgressDialog"), dlg.shrink2(Vec2::new(24.0, 20.0)), egui::UiStackInfo::default());
-        ui.set_opacity(a);
+        let mut ui = egui::Ui::new(ctx.clone(), layer.id, egui::UiBuilder::new().id_salt("xcurProgressDialog").max_rect(dlg.shrink2(Vec2::new(24.0, 20.0))));
+        ui.set_opacity(a as f32);
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.add_space(26.0);

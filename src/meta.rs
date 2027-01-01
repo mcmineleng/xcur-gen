@@ -1,6 +1,7 @@
 //! `@` 元名层：输入 `@stdin` / `@fd:N` / `@N` / `@http(s)://…`；
 //! 输出 `@stdout` / `@stderr` / `@fd:N`。与 Python 版 `meta.py` 行为对齐。
 
+use std::os::fd::IntoRawFd;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -52,7 +53,7 @@ fn download_url(url: &str) -> PathBuf {
         .timeout(std::time::Duration::from_secs(120))
         .call()
         .unwrap_or_else(|e| errors::die(&format!("下载失败 {url}: {e}"), 1));
-    let path = resp.request_url().path().to_string();
+    let path = resp.get_url().path().to_string();
     let fname = Path::new(&path)
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())

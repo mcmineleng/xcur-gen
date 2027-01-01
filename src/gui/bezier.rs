@@ -124,7 +124,7 @@ impl Cubic {
 
 /// 样条轨道：多个控制点自动平滑（活的轨迹）
 #[derive(Debug, Clone, Default)]
-pub struct SplineTrack { pts: Vec<Vec2> }
+pub struct SplineTrack { pub pts: Vec<Vec2> }
 
 impl SplineTrack {
     pub fn new() -> Self { Self { pts: Vec::new() } }

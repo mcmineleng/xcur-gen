@@ -10,7 +10,6 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use crate::errors;
 
 pub const BAR_WIDTH: usize = 20;
 
@@ -34,31 +33,33 @@ fn color_enabled() -> bool {
     if env_truthy("FORCE_COLOR") || env_truthy("MAKE_TERMERR") {
         return true;
     }
-    std::io::stderr().is_terminal()
+    std::io::IsTerminal::is_terminal(std::io::stderr())
 }
 
 fn c(on: bool, code: &'static str) -> &'static str {
     if on { code } else { "" }
 }
 
-#[allow(non_upper_case_globals)]
-pub static C_RESET: &str = c(color_enabled(), "\x1b[0m");
-#[allow(non_upper_case_globals)]
-pub static C_BOLD: &str = c(color_enabled(), "\x1b[1m");
-#[allow(non_upper_case_globals)]
-pub static C_DIM: &str = c(color_enabled(), "\x1b[2m");
-#[allow(non_upper_case_globals)]
-pub static C_GREEN: &str = c(color_enabled(), "\x1b[32m");
-#[allow(non_upper_case_globals)]
-pub static C_CYAN: &str = c(color_enabled(), "\x1b[36m");
-#[allow(non_upper_case_globals)]
-pub static C_YELLOW: &str = c(color_enabled(), "\x1b[33m");
-#[allow(non_upper_case_globals)]
-pub static C_BLUE: &str = c(color_enabled(), "\x1b[34m");
-#[allow(non_upper_case_globals)]
-pub static C_MAGENTA: &str = c(color_enabled(), "\x1b[35m");
-#[allow(non_upper_case_globals)]
-pub static C_RED: &str = c(color_enabled(), "\x1b[31m");
+// 颜色判定依赖运行期环境（NO_COLOR / TERM / TTY 等），无法写成 const fn，
+// 故用 LazyLock 延迟初始化；调用点写 `*progress::C_RED`。
+macro_rules! color_static {
+    ($($name:ident => $code:expr),+ $(,)?) => {
+        $(#[allow(non_upper_case_globals)]
+        pub static $name: std::sync::LazyLock<&'static str> =
+            std::sync::LazyLock::new(|| c(color_enabled(), $code));)+
+    };
+}
+color_static! {
+    C_RESET => "\x1b[0m",
+    C_BOLD  => "\x1b[1m",
+    C_DIM   => "\x1b[2m",
+    C_GREEN => "\x1b[32m",
+    C_CYAN  => "\x1b[36m",
+    C_YELLOW=> "\x1b[33m",
+    C_BLUE  => "\x1b[34m",
+    C_MAGENTA=>"\x1b[35m",
+    C_RED   => "\x1b[31m",
+}
 
 pub fn set_output_flags(json_mode: bool, force_log: bool) {
     OPT_JSON.store(json_mode, Ordering::Relaxed);
@@ -127,7 +128,7 @@ pub fn tty_interactive() -> bool {
     if opt_json() && !opt_force_log() {
         return false;
     }
-    if !std::io::stderr().is_terminal() {
+    if !std::io::IsTerminal::is_terminal(std::io::stderr()) {
         return false;
     }
     if std::env::var("TERM").as_deref() == Ok("dumb") {
@@ -158,9 +159,9 @@ struct libc_winsize {
 #[cfg(unix)]
 unsafe fn libc_ioctl(ws: *mut libc_winsize) -> i32 {
     extern "C" {
-        fn ioctl(fd: i32, req: libc_ulong, out: *mut libc_winsize) -> i32;
+        fn ioctl(fd: i32, req: LibcUlong, out: *mut libc_winsize) -> i32;
     }
-    type libc_ulong = usize;
+    type LibcUlong = usize;
     const TIOCGWINSZ: usize = 0x5413;
     ioctl(2, TIOCGWINSZ, ws)
 }

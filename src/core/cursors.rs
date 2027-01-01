@@ -78,6 +78,7 @@ pub fn write(cur: &Cursor) -> Vec<u8> {
 }
 
 /// 活贝塞尔补间：在首尾帧之间按贝塞尔缓动生成中间帧（双线性 + alpha 交叉淡入淡出）
+use crate::gui::bezier;
 pub fn tween_frames(a: &Frame, bfr: &Frame, steps: usize, curve: &(f64, f64, f64, f64)) -> Vec<Frame> {
     if steps == 0 { return Vec::new(); }
     let w = a.width.max(bfr.width); let h = a.height.max(bfr.height);

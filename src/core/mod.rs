@@ -79,7 +79,7 @@ pub fn python_install(
 
     let mut prog = Progress::new(progress::tty_interactive());
     if !argv_preview.is_empty() {
-        progress::eprint(&format!("{}argv: {}{}", progress::C_DIM, argv_preview.join(" "), progress::C_RESET));
+        progress::eprint(&format!("{}argv: {}{}", *progress::C_DIM, argv_preview.join(" "), *progress::C_RESET));
     }
 
     let src_path = crate::meta::resolve_input_meta(src);
@@ -147,7 +147,7 @@ fn emit_installed(name: &str, dest: &std::path::Path) {
     progress::emit_json(&serde_json::json!({
         "event":"installed","name":name,"path":dest.to_string_lossy()
     }));
-    progress::eprint(&format!("{}已安装 {} → {}{}", progress::C_GREEN, name, dest.display(), progress::C_RESET));
+    progress::eprint(&format!("{}已安装 {} → {}{}", *progress::C_GREEN, name, dest.display(), *progress::C_RESET));
 }
 
 fn check_platform_install() {
@@ -157,7 +157,7 @@ fn check_platform_install() {
     }
     progress::eprint(&format!(
         "{}xcur-gen: 当前平台为 {os}，Xcursor 主题通常仅用于 Linux；如需继续请加 --force-install{}",
-        progress::C_YELLOW, progress::C_RESET
+        *progress::C_YELLOW, *progress::C_RESET
     ));
     errors::die("非 Linux 平台：缺少 --force-install 或 --install-path", 13);
 }
@@ -349,6 +349,3 @@ fn locate_theme_dir(root: &std::path::Path) -> std::path::PathBuf {
     }
     root.to_path_buf()
 }
-
-#[allow(unused_imports)]
-use crate::archive_formats::Kind as _Kind;

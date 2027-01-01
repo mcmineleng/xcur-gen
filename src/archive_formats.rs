@@ -132,7 +132,7 @@ pub fn stream_accepts(f: &Fmt) -> bool {
 }
 
 pub fn have_7z_writer() -> bool {
-    which("7z").is_some() || which("7za").is_some() || cfg!(feature = "py7zr")
+    which("7z").is_some() || which("7za").is_some() || cfg!(feature = "sevenz")
 }
 
 pub fn cli_ok(f: &Fmt) -> bool {

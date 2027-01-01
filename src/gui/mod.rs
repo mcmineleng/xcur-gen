@@ -2,7 +2,7 @@
 //! （打包 / 生成脚本 / 安装 + 底部状态栏 + 模态进度弹窗），
 //! 并把「死动画」升级为每帧驱动的活贝塞尔动画（bezier 模块）。
 
-mod bezier;
+pub mod bezier;
 #[allow(dead_code)]
 mod widgets;
 
@@ -19,6 +19,8 @@ const NAV_W: f32 = 210.0;
 const BOTTOM_H: f32 = 34.0;
 const TITLE: &str = "xcur-gen";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page { Package, Generate, Install }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -58,9 +60,9 @@ impl Shared {
 
 struct GuiSink { sh: Arc<Mutex<Shared>> }
 impl ProgressSink for GuiSink {
-    fn set_total(&mut self, t: u64) { if let Ok(mut s) = self.sh.lock() { s.prog.total_bytes = t; s.prog.active = true; } }
-    fn discovered(&mut self, _: &str) {}
-    fn completed(&mut self, name: &str, sz: u64) {
+    fn set_total(&self, t: u64) { if let Ok(mut s) = self.sh.lock() { s.prog.total_bytes = t; s.prog.active = true; } }
+    fn discovered(&self, _: &str, _: u64) {}
+    fn completed(&self, name: &str, sz: u64) {
         if let Ok(mut s) = self.sh.lock() {
             let p = &mut s.prog;
             p.done_bytes += sz;
@@ -68,8 +70,8 @@ impl ProgressSink for GuiSink {
             if p.total_bytes > 0 { p.pct = (p.done_bytes as f64 / p.total_bytes as f64 * 100.0) as f32; }
         }
     }
-    fn touch(&mut self, _: &str) {}
-    fn finish(&mut self) { if let Ok(mut s) = self.sh.lock() { s.prog.pct = 100.0; } }
+    fn touch(&self, _: &str) {}
+    fn finish(&self) { if let Ok(mut s) = self.sh.lock() { s.prog.pct = 100.0; } }
 }
 
 #[derive(Debug, Clone)]
@@ -87,7 +89,7 @@ struct App {
     //
     status: String,
     busy: bool,
-    dlg: bezier::DialogAnim,
+    dlg: widgets::DialogAnim,
     nav_hover: bezier::Follow,
     t0: Instant,
     last: Instant,
@@ -110,7 +112,7 @@ impl App {
             g_sys: crate::core::SYSTEM_ICONS_DIR.into(),
             i_src: String::new(), i_layout: 0, i_mode: 0, i_custom: String::new(), i_force: false,
             status: "就绪".into(), busy: false,
-            dlg: bezier::DialogAnim::new(), nav_hover: bezier::Follow::new(bezier::Vec2::new(0.0, 0.0)),
+            dlg: widgets::DialogAnim::new(), nav_hover: bezier::Follow::new(bezier::Vec2::new(0.0, 0.0)),
             t0: now, last: now, cursor: bezier::Vec2::new(0.0, 0.0),
             nav_h: [0.0; 3],
         }
@@ -196,7 +198,7 @@ impl App {
         let bg = if cur { Color32::from_rgba_premultiplied(0x3d, 0xae, 0xe9, 70) }
                  else { Color32::from_black_alpha((28.0 + 36.0 * *hover) as u8) };
         ui.painter().rect_filled(rect, 8.0, bg);
-        if cur { ui.painter().rect_stroke(rect.shrink(0.5), 8.0, Stroke::new(1.0, Color32::from_rgb(0x3d, 0xae, 0xe9)), egui::StrokeKind::Inside); }
+        if cur { ui.painter().rect_stroke(rect.shrink(0.5), 8.0, Stroke::new(1.0, Color32::from_rgb(0x3d, 0xae, 0xe9))); }
         let mut x = rect.left() + 12.0;
         ui.painter().text(EgVec2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, icon, egui::FontId::proportional(17.0), Color32::WHITE);
         x += 26.0;
@@ -343,7 +345,7 @@ ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
 pub fn run_gui(args: Vec<String>) -> std::process::ExitCode {
     let sh = Arc::new(Mutex::new(Shared { msgs: Vec::new(), prog: Prog::default(), running: false }));
     let sh2 = sh.clone();
-    progress::set_sink(Box::new(GuiSink { sh: sh2 }));
+    progress::set_sink(Some(Box::new(GuiSink { sh: sh2 })));
     // 接管 eprint 日志到界面
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title(TITLE).with_inner_size([1000.0, 680.0])
