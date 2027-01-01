@@ -34,11 +34,11 @@ dependencies = []
 
 [project.optional-dependencies]
 # GUI：pip install "xcur-gen[gui]"
-gui = ["PySide6>=6.5"]
+gui = ["PySide6>=6.5", "PySide6-Fluent-Widgets>=1.6"]
 # Windows 光标转换：pip install "xcur-gen[wincur]"
 wincur = ["win2xcur>=0.2"]
 # 全部可选能力
-all = ["PySide6>=6.5", "win2xcur>=0.2"]
+all = ["PySide6>=6.5", "PySide6-Fluent-Widgets>=1.6", "win2xcur>=0.2"]
 # 开发/测试
 dev = ["pytest>=7", "build>=1.0", "twine>=4.0"]
 
